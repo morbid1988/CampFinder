@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.PorterDuff;
 import android.media.MediaPlayer;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
@@ -42,6 +43,9 @@ public class MainActivity extends Activity {
     private FrameLayout sphereHolder;
     private ValueAnimator floatAnim;
     private float amplitude;
+    private RainbowEdgeView rainbowEdge;
+private ImageView neonButton;
+private boolean neonOn = false;
 
     private final CameraManager.TorchCallback torchCallback = new CameraManager.TorchCallback() {
         @Override
@@ -125,6 +129,51 @@ public class MainActivity extends Activity {
 
         root.addView(sphereHolder, new FrameLayout.LayoutParams(holderSize, holderSize, Gravity.CENTER));
 
+// Rainbow neon border
+rainbowEdge = new RainbowEdgeView(this);
+rainbowEdge.setVisibility(View.GONE);
+rainbowEdge.setClickable(false);
+
+root.addView(rainbowEdge,
+        new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+// Small dark moss button
+neonButton = new ImageView(this);
+neonButton.setImageResource(R.drawable.moss_sphere);
+neonButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+neonButton.setColorFilter(
+        0xFF596344,
+        PorterDuff.Mode.MULTIPLY
+);
+
+int smallSize = (int) (48 * density);
+
+FrameLayout.LayoutParams neonParams =
+        new FrameLayout.LayoutParams(
+                smallSize,
+                smallSize,
+                Gravity.CENTER
+        );
+
+neonParams.leftMargin = (int) (112 * density);
+
+root.addView(neonButton, neonParams);
+
+neonButton.setOnClickListener(v -> {
+    neonOn = !neonOn;
+
+    if (neonOn) {
+        rainbowEdge.setVisibility(View.VISIBLE);
+        rainbowEdge.startNeon();
+    } else {
+        rainbowEdge.stopNeon();
+        rainbowEdge.setVisibility(View.GONE);
+    }
+});
+        
         setContentView(root);
 
         cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
