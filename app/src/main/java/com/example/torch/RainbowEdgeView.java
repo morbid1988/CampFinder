@@ -7,6 +7,8 @@ import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PathMeasure;
 import android.graphics.RectF;
 import android.graphics.SweepGradient;
 import android.view.View;
@@ -16,35 +18,63 @@ public class RainbowEdgeView extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final Path borderPath = new Path();
+    private final PathMeasure pathMeasure = new PathMeasure();
+    private final Path lightPath = new Path();
 
     private ValueAnimator animator;
-    private float hueShift = 0f;
-    private final float density;
 
-    private final float[] rainbowHues = {
-        0f, 45f, 90f, 145f, 195f, 245f, 290f, 330f, 360f
-    };
+    private float progress = 0f;
+    private float hueShift = 0f;
+    private float density;
+    private float perimeter;
 
     public RainbowEdgeView(Context context) {
         super(context);
 
         density = getResources().getDisplayMetrics().density;
 
-        // Software rendering for realistic neon glow
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setWillNotDraw(false);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+
+        float inset = 2.5f * density;
+
+        rect.set(
+            inset,
+            inset,
+            w - inset,
+            h - inset
+        );
+
+        borderPath.reset();
+
+        borderPath.addRoundRect(
+            rect,
+            25f * density,
+            25f * density,
+            Path.Direction.CW
+        );
+
+        pathMeasure.setPath(borderPath, true);
+        perimeter = pathMeasure.getLength();
     }
 
     public void startNeon() {
         stopNeon();
 
-        animator = ValueAnimator.ofFloat(0f, 360f);
-        animator.setDuration(18000);
+        animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(14000);
         animator.setRepeatCount(ValueAnimator.INFINITE);
         animator.setInterpolator(new LinearInterpolator());
 
         animator.addUpdateListener(a -> {
-            hueShift = (float) a.getAnimatedValue();
+            progress = (float) a.getAnimatedValue();
+            hueShift = progress * 360f;
             invalidate();
         });
 
@@ -58,38 +88,142 @@ public class RainbowEdgeView extends View {
         }
     }
 
-    private int[] createRainbowColors() {
-        int[] colors = new int[rainbowHues.length];
+    private void drawGlow(Canvas canvas, Path path,
+                          int color, float width,
+                          float blur, int alpha) {
 
-        for (int i = 0; i < rainbowHues.length; i++) {
-            float hue = (rainbowHues[i] + hueShift) % 360f;
+        paint.setShader(null);
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(width * density);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setAlpha(alpha);
 
-            colors[i] = Color.HSVToColor(
-                255,
-                new float[]{hue, 0.72f, 1f}
+        if (blur > 0) {
+            paint.setMaskFilter(
+                new BlurMaskFilter(
+                    blur * density,
+                    BlurMaskFilter.Blur.NORMAL
+                )
             );
+        } else {
+            paint.setMaskFilter(null);
         }
 
-        return colors;
+        canvas.drawPath(path, paint);
+        paint.setMaskFilter(null);
+    }
+
+    private void drawMovingLight(Canvas canvas) {
+
+        if (perimeter <= 0) return;
+
+        float chunk = perimeter * 0.018f;
+        float head = progress * perimeter;
+
+        // Multiple soft light sections follow each other
+        for (int i = 11; i >= 0; i--) {
+
+            float end = head - (i * chunk);
+            float start = end - chunk;
+
+            while (start < 0) {
+                start += perimeter;
+                end += perimeter;
+            }
+
+            lightPath.reset();
+
+            if (end <= perimeter) {
+                pathMeasure.getSegment(
+                    start,
+                    end,
+                    lightPath,
+                    true
+                );
+            } else {
+                pathMeasure.getSegment(
+                    start,
+                    perimeter,
+                    lightPath,
+                    true
+                );
+
+                Path second = new Path();
+
+                pathMeasure.getSegment(
+                    0,
+                    end - perimeter,
+                    second,
+                    true
+                );
+
+                lightPath.addPath(second);
+            }
+
+            float fade = 1f - (i / 12f);
+
+            float hue = (hueShift + i * 5f) % 360f;
+
+            int color = Color.HSVToColor(
+                255,
+                new float[]{hue, 0.58f, 1f}
+            );
+
+            // Soft outer glow
+            drawGlow(
+                canvas,
+                lightPath,
+                color,
+                8f,
+                13f,
+                (int) (75 * fade)
+            );
+
+            // Inner concentrated glow
+            drawGlow(
+                canvas,
+                lightPath,
+                color,
+                5f,
+                5f,
+                (int) (150 * fade)
+            );
+
+            // Bright neon core
+            drawGlow(
+                canvas,
+                lightPath,
+                Color.WHITE,
+                2.2f,
+                1.5f,
+                (int) (210 * fade)
+            );
+        }
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
 
-        float inset = 7f * density;
+        if (perimeter <= 0) return;
 
-        rect.set(
-            inset,
-            inset,
-            getWidth() - inset,
-            getHeight() - inset
-        );
+        // Soft stationary rainbow tube
+        int[] colors = {
+            0xFFFFB8C6,
+            0xFFFFD6A5,
+            0xFFE7E6A8,
+            0xFFA8E6CF,
+            0xFFA8D8EA,
+            0xFFC9B6FF,
+            0xFFFFB8C6
+        };
 
         SweepGradient gradient = new SweepGradient(
             getWidth() / 2f,
             getHeight() / 2f,
-            createRainbowColors(),
+            colors,
             null
         );
 
@@ -97,46 +231,29 @@ public class RainbowEdgeView extends View {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
 
-        float radius = 30f * density;
-
-        // Layer 1: wide, soft ambient glow
+        // Ambient tube glow
         paint.setStrokeWidth(5.5f * density);
-        paint.setAlpha(85);
+        paint.setAlpha(100);
         paint.setMaskFilter(
             new BlurMaskFilter(
-                19f * density,
+                14f * density,
                 BlurMaskFilter.Blur.NORMAL
             )
         );
+        canvas.drawPath(borderPath, paint);
 
-        canvas.drawRoundRect(rect, radius, radius, paint);
-
-        // Layer 2: concentrated neon glow
-        paint.setStrokeWidth(4.5f * density);
-        paint.setAlpha(155);
-        paint.setMaskFilter(
-            new BlurMaskFilter(
-                8f * density,
-                BlurMaskFilter.Blur.NORMAL
-            )
-        );
-
-        canvas.drawRoundRect(rect, radius, radius, paint);
-
-        // Layer 3: bright neon tube
+        // Main luminous tube
         paint.setMaskFilter(null);
-        paint.setStrokeWidth(3.5f * density);
-        paint.setAlpha(255);
+        paint.setStrokeWidth(4f * density);
+        paint.setAlpha(220);
+        canvas.drawPath(borderPath, paint);
 
-        canvas.drawRoundRect(rect, radius, radius, paint);
-
-        // Layer 4: subtle luminous inner highlight
-        paint.setStrokeWidth(1.1f * density);
-        paint.setAlpha(180);
-
-        canvas.drawRoundRect(rect, radius, radius, paint);
+        // Circulating light
+        paint.setShader(null);
+        drawMovingLight(canvas);
 
         paint.setShader(null);
+        paint.setMaskFilter(null);
     }
 
     @Override
