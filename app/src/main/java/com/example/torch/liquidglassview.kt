@@ -1,4 +1,4 @@
-package com.example.gearscout;
+package com.example.torch
 
 import android.animation.ValueAnimator
 import android.content.Context
@@ -41,7 +41,7 @@ class LiquidGlassView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        animator.start()
+        if (!animator.isStarted) animator.start()
     }
 
     override fun onDetachedFromWindow() {
@@ -51,6 +51,7 @@ class LiquidGlassView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (w == 0 || h == 0) return
         bgPaint.shader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
             Color.parseColor("#0B1A16"),
@@ -67,9 +68,24 @@ class LiquidGlassView @JvmOverloads constructor(
 
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        drawBlob(canvas, blobPaint1, w * (0.3f + 0.15f * cos(phase)), h * (0.3f + 0.18f * sin(phase)), w * 0.55f, "#1E6F5C", "#001E6F5C")
-        drawBlob(canvas, blobPaint2, w * (0.7f + 0.18f * sin(phase * 1.3f)), h * (0.65f + 0.15f * cos(phase * 1.1f)), w * 0.6f, "#29BB89", "#0029BB89")
-        drawBlob(canvas, blobPaint3, w * (0.5f + 0.2f * cos(phase * 0.8f)), h * (0.85f - 0.12f * sin(phase * 1.5f)), w * 0.5f, "#289672", "#00289672")
+        drawBlob(
+            canvas, blobPaint1,
+            w * (0.3f + 0.15f * cos(phase)),
+            h * (0.3f + 0.18f * sin(phase)),
+            w * 0.55f, "#1E6F5C", "#001E6F5C"
+        )
+        drawBlob(
+            canvas, blobPaint2,
+            w * (0.7f + 0.18f * sin(phase * 1.3f)),
+            h * (0.65f + 0.15f * cos(phase * 1.1f)),
+            w * 0.6f, "#29BB89", "#0029BB89"
+        )
+        drawBlob(
+            canvas, blobPaint3,
+            w * (0.5f + 0.2f * cos(phase * 0.8f)),
+            h * (0.85f - 0.12f * sin(phase * 1.5f)),
+            w * 0.5f, "#289672", "#00289672"
+        )
 
         canvas.drawRect(0f, 0f, w, h, glassOverlayPaint)
     }
@@ -92,4 +108,3 @@ class LiquidGlassView @JvmOverloads constructor(
         canvas.drawCircle(cx, cy, radius, paint)
     }
 }
-
