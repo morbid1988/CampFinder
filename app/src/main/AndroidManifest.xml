@@ -4,7 +4,10 @@
     <uses-feature
         android:name="android.hardware.camera.flash"
         android:required="false" />
+بفرما، این هم کد دسترسی به اینترنت برای فایل مانیفست:
+<uses-permission android:name="android.permission.INTERNET" />
 
+    
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
