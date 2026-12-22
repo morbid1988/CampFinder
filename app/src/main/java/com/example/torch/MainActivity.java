@@ -62,7 +62,6 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         ImageView background = new ImageView(this);
         background.setBackgroundColor(0xFF000000);
-        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(background, new FrameLayout.LayoutParams(-1, -1));
 
         ScrollView scroll = new ScrollView(this);
