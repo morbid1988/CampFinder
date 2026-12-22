@@ -1,4 +1,5 @@
 package com.example.torch;
+
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -18,7 +19,6 @@ import android.widget.Toast;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
-import org.jsoup.select.Elements;
 
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         ImageView background = new ImageView(this);
-        Background.setImageResource(R.drawable.forest_bg);
+        background.setImageResource(R.drawable.forest_bg);
         background.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(background, new FrameLayout.LayoutParams(-1, -1));
 
@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
             try (Response response = httpClient.newCall(googleRequest).execute()) {
                 if (response.isSuccessful() && response.body() != null) {
                     Document doc = Jsoup.parse(response.body().string());
-                    Elements results = doc.select("div.tF2Cxc");
+                    doc.text();
                 }
             }
 
