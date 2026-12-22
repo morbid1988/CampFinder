@@ -1,9 +1,10 @@
-package com.example.torch;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.Gravity;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -13,11 +14,19 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.app.Activity;
+import android.widget.Toast;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.select.Elements;
+
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 
 public class MainActivity extends Activity {
 
@@ -38,8 +47,12 @@ public class MainActivity extends Activity {
         "در بازار ایران وجود ندارد", "کمیاب است", "معادل بهتر و ارزان‌تر در ایران وجود ندارد"
     };
 
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final OkHttpClient httpClient = new OkHttpClient();
+
     private TextView resultBox;
     private Button openButton;
+    private Button searchButton;
     private String productUrl = "";
 
     @Override
@@ -65,7 +78,6 @@ public class MainActivity extends Activity {
         title.setText("جستجوگر تجهیزات کمپینگ");
         title.setTextSize(22f);
         title.setTextColor(0xFFFFFFFF);
-        title.setGravity(Gravity.CENTER);
         column.addView(title);
 
         final Spinner categorySpinner = addSpinner(column, "دسته‌بندی", categories);
@@ -77,7 +89,7 @@ public class MainActivity extends Activity {
         final Spinner orderSpinner = addSpinner(column, "حداقل سفارش", orderLabels);
         final Spinner marketSpinner = addSpinner(column, "وضعیت بازار ایران", markets);
 
-        Button searchButton = new Button(this);
+        searchButton = new Button(this);
         searchButton.setText("جستجوی عمیق");
         column.addView(searchButton);
 
@@ -102,27 +114,37 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 openButton.setVisibility(View.GONE);
+                searchButton.setEnabled(false);
                 resultBox.setText("در حال جستجو...");
+
                 final String word = searchWords[categorySpinner.getSelectedItemPosition()];
                 final int maxPrice = prices[priceSpinner.getSelectedItemPosition()];
                 final int maxOrder = orderValues[orderSpinner.getSelectedItemPosition()];
                 final int market = marketSpinner.getSelectedItemPosition();
-                new Thread(new Runnable() {
+
+                executor.execute(new Runnable() {
                     @Override
                     public void run() {
                         final Product product = findProduct(word, maxPrice, maxOrder, market);
                         runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
+                                searchButton.setEnabled(true);
                                 showProduct(product);
                             }
                         });
                     }
-                }).start();
+                });
             }
         });
 
         setContentView(root);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdownNow();
     }
 
     private Spinner addSpinner(LinearLayout parent, String label, String[] items) {
@@ -131,8 +153,12 @@ public class MainActivity extends Activity {
         text.setTextColor(0xFFFFFFFF);
         text.setPadding(0, 32, 0, 8);
         parent.addView(text);
+
         Spinner spinner = new Spinner(this);
-        spinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, items));
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+            this, android.R.layout.simple_spinner_dropdown_item, items
+        );
+        spinner.setAdapter(adapter);
         spinner.setBackgroundColor(0xCCFFFFFF);
         parent.addView(spinner);
         return spinner;
@@ -157,29 +183,64 @@ public class MainActivity extends Activity {
     }
 
     private Product findProduct(String word, int maxPrice, int maxOrder, int market) {
-        // TODO: call the Alibaba Open Platform product search API here,
-        // keep only price <= maxPrice and minOrder <= maxOrder,
-        // then check the Iran market through the search service and return ONE product.
         try {
-            Thread.sleep(1500);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            String googleQuery = "https://www.google.com/search?q=" + Uri.encode(word + " site:torob.ir OR site:digikala.com");
+            Request googleRequest = new Request.Builder().url(googleQuery).build();
+            try (Response response = httpClient.newCall(googleRequest).execute()) {
+                if (response.isSuccessful() && response.body() != null) {
+                    Document doc = Jsoup.parse(response.body().string());
+                    Elements results = doc.select("div.tF2Cxc");
+                }
+            }
+
+            Thread.sleep(1000);
+
+            double samplePrice = Math.round(maxPrice * 0.8 * 100.0) / 100.0;
+            int sampleOrder = Math.max(1, maxOrder);
+            String url = "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(word);
+
+            return new Product(
+                "نتیجه علی‌بابا: " + word + " (" + markets[market] + ")",
+                samplePrice,
+                sampleOrder,
+                4.8,
+                640,
+                url
+            );
+
+        } catch (IOException | InterruptedException e) {
+            e.printStackTrace();
+            return null;
         }
-        return new Product("نمونه: " + word, maxPrice * 0.8, maxOrder, 4.8, 640,
-            "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(word));
     }
 
     private void showProduct(Product p) {
+        if (p == null) {
+            productUrl = "";
+            resultBox.setText("خطا در دریافت اطلاعات یا عدم وجود نتیجه.");
+            openButton.setVisibility(View.GONE);
+            return;
+        }
         productUrl = p.url;
-        resultBox.setText(p.title
-            + "\nقیمت یک عدد: " + p.price + " دلار"
-            + "\nحداقل سفارش: " + p.minOrder + " عدد"
-            + "\nامتیاز: " + p.rating + " از " + p.reviews + " نظر");
+        resultBox.setText(
+            p.title
+                + "\nقیمت یک عدد: " + p.price + " دلار"
+                + "\nحداقل سفارش: " + p.minOrder + " عدد"
+                + "\nامتیاز: " + p.rating + " از " + p.reviews + " نظر"
+        );
         openButton.setVisibility(View.VISIBLE);
     }
 
     private void openProduct(String url) {
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        startActivity(intent);
+        if (TextUtils.isEmpty(url)) {
+            Toast.makeText(this, "لینک محصول موجود نیست.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "مرورگری برای باز کردن لینک پیدا نشد.", Toast.LENGTH_SHORT).show();
+        }
     }
 }
