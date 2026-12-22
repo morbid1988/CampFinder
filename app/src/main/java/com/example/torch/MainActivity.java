@@ -1,3 +1,5 @@
+package com.example.torch;
+
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -11,13 +13,13 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
-import androidx.appcompat.app.AppCompatActivity;
+import android.app.Activity;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends Activity {
 
     private final String[] categories = {
         "چادر و سرپناه", "کیسه خواب و زیرانداز", "کوله‌پشتی", "پخت‌وپز و اجاق",
@@ -46,7 +48,7 @@ public class MainActivity extends AppCompatActivity {
 
         FrameLayout root = new FrameLayout(this);
         ImageView background = new ImageView(this);
-        background.setImageResource(R.drawable.forest);
+        background.setImageResource(R.drawable.forest_bg);
         background.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(background, new FrameLayout.LayoutParams(-1, -1));
 
