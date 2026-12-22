@@ -1,0 +1,28 @@
+name: Fix project
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fix.yml']
+permissions:
+  contents: write
+  actions: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          f=app/src/main/java/com/example/torch/MainActivity.java
+          git checkout 8985f11 -- app/src/main/res
+          grep -q '^package ' $f || sed -i '1i package com.example.torch;\n' $f
+          sed -i 's/androidx\.appcompat\.app\.AppCompatActivity/android.app.Activity/; s/extends AppCompatActivity/extends Activity/; s/R\.drawable\.forest)/R.drawable.forest_bg)/' $f
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A app
+          git commit -m "Restore res and fix MainActivity"
+          git push
+          gh workflow run build.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
