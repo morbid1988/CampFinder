@@ -1,472 +1,183 @@
-package com.example.torch;
-
-import android.animation.ValueAnimator;
-import android.app.Activity;
-import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.PorterDuff;
-import android.media.MediaPlayer;
-import android.hardware.camera2.CameraAccessException;
-import android.hardware.camera2.CameraCharacteristics;
-import android.hardware.camera2.CameraManager;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
-import java.util.Random;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.Toast;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import androidx.appcompat.app.AppCompatActivity;
 
-public class MainActivity extends Activity {
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
-    private CameraManager cameraManager;
-    private String torchCameraId;
-    private boolean torchOn = false;
+public class MainActivity extends AppCompatActivity {
 
-    private static final int ST_OFF = 0, ST_ON = 1, ST_ALIVE = 2, ST_RESTORING = 3;
-    private int state = ST_OFF;
-    private FrameLayout rootView;
-    private float holderSizePx;
-    private ValueAnimator restoreAnim;
-    private MediaPlayer music;
-    private final Random random = new Random();
-
-    private PsychForestView forestView;
-    private VideoForestView glView;
-    private boolean ending = false;
-    private View whiteCircle;
-    private ImageView mossSphere;
-    private View shadow;
-    private FrameLayout sphereHolder;
-    private ValueAnimator floatAnim;
-    private float amplitude;
-    private RainbowEdgeView rainbowEdge;
-private ImageView neonButton;
-private boolean neonOn = false;
-
-    private final CameraManager.TorchCallback torchCallback = new CameraManager.TorchCallback() {
-        @Override
-        public void onTorchModeChanged(String cameraId, boolean enabled) {
-            if (cameraId.equals(torchCameraId)) {
-                torchOn = enabled;
-                runOnUiThread(() -> {
-                    if (enabled && state == ST_OFF) {
-                        state = ST_ON;
-                        applyState(true);
-                    } else if (!enabled && state == ST_ON) {
-                        state = ST_OFF;
-                        applyState(false);
-                    }
-                });
-            }
-        }
+    private final String[] categories = {
+        "چادر و سرپناه", "کیسه خواب و زیرانداز", "کوله‌پشتی", "پخت‌وپز و اجاق",
+        "ظروف و قمقمه", "روشنایی و چراغ", "لباس و کفش کوهنوردی", "ابزار و چاقو",
+        "مبلمان کمپ", "ایمنی و کمک‌های اولیه"
     };
+    private final String[] searchWords = {
+        "camping tent", "sleeping bag", "camping backpack", "camping stove",
+        "camping cookware", "camping lantern", "hiking clothing", "camping knife multitool",
+        "camping chair table", "outdoor first aid kit"
+    };
+    private final int[] prices = {1, 2, 3, 5, 8, 10, 15, 20, 30, 50};
+    private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد", "زیر ۱۰ عدد"};
+    private final int[] orderValues = {1, 2, 3, 5, 9};
+    private final String[] markets = {
+        "در بازار ایران وجود ندارد", "کمیاب است", "معادل بهتر و ارزان‌تر در ایران وجود ندارد"
+    };
+
+    private TextView resultBox;
+    private Button openButton;
+    private String productUrl = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        float density = getResources().getDisplayMetrics().density;
-        int holderSize = (int) (170 * density);
-        int circleSize = (int) (140 * density);
-        amplitude = 14 * density;
-
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        ImageView background = new ImageView(this);
+        background.setImageResource(R.drawable.forest);
+        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(background, new FrameLayout.LayoutParams(-1, -1));
 
-        // Forest photo: covers the whole screen, hidden until the torch is on
-        rootView = root;
-        holderSizePx = holderSize;
-        forestView = new PsychForestView(this);
-        forestView.setAlpha(0f);
-        forestView.setOnClickListener(v -> onForestTap());
-        root.addView(forestView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        column.setPadding(48, 96, 48, 96);
+        column.setBackgroundColor(0x66000000);
+        scroll.addView(column);
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
-        // the living-forest journey (video + shader), hidden until the forest comes alive
-        glView = new VideoForestView(this);
-        glView.setVisibility(View.GONE);
-        glView.setOnClickListener(v -> onForestTap());
-        root.addView(glView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        TextView title = new TextView(this);
+        title.setText("جستجوگر تجهیزات کمپینگ");
+        title.setTextSize(22f);
+        title.setTextColor(0xFFFFFFFF);
+        title.setGravity(Gravity.CENTER);
+        column.addView(title);
 
-
-        // Soft shadow on the "ground" under the floating sphere
-        shadow = new View(this);
-        GradientDrawable sh = new GradientDrawable();
-        sh.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        sh.setGradientRadius(holderSize / 2f);
-        sh.setColors(new int[]{0xAA000000, 0x00000000});
-        shadow.setBackground(sh);
-        shadow.setAlpha(0f);
-        shadow.setScaleY(0.22f);
-        shadow.setTranslationY(holderSize * 0.80f);
-        root.addView(shadow, new FrameLayout.LayoutParams(holderSize, holderSize, Gravity.CENTER));
-
-        // The button: white circle (off) and moss sphere (on) share one holder
-        sphereHolder = new FrameLayout(this);
-
-        whiteCircle = new View(this);
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Color.WHITE);
-        whiteCircle.setBackground(circle);
-        sphereHolder.addView(whiteCircle,
-                new FrameLayout.LayoutParams(circleSize, circleSize, Gravity.CENTER));
-
-        mossSphere = new ImageView(this);
-        mossSphere.setImageResource(R.drawable.moss_sphere);
-        mossSphere.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        mossSphere.setAlpha(0f);
-        sphereHolder.addView(mossSphere, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-
-        root.addView(sphereHolder, new FrameLayout.LayoutParams(holderSize, holderSize, Gravity.CENTER));
-
-// Rainbow neon border
-rainbowEdge = new RainbowEdgeView(this);
-rainbowEdge.setVisibility(View.GONE);
-rainbowEdge.setClickable(false);
-
-root.addView(rainbowEdge,
-        new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-        ));
-
-// Small dark moss button
-neonButton = new ImageView(this);
-neonButton.setImageResource(R.drawable.moss_sphere);
-neonButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
-neonButton.setColorFilter(
-        0xFF596344,
-        PorterDuff.Mode.MULTIPLY
-);
-
-int smallSize = (int) (48 * density);
-
-FrameLayout.LayoutParams neonParams =
-        new FrameLayout.LayoutParams(
-                smallSize,
-                smallSize,
-                Gravity.CENTER
-        );
-
-neonParams.leftMargin = (int) (112 * density);
-
-root.addView(neonButton, neonParams);
-
-neonButton.setOnClickListener(v -> {
-    neonOn = !neonOn;
-
-    if (neonOn) {
-        rainbowEdge.setVisibility(View.VISIBLE);
-        rainbowEdge.startNeon();
-    } else {
-        rainbowEdge.stopNeon();
-        rainbowEdge.setVisibility(View.GONE);
-    }
-});
-        
-        setContentView(root);
-
-        cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-        torchCameraId = findTorchCamera();
-
-        if (torchCameraId == null) {
-            Toast.makeText(this, "No flash found on this device", Toast.LENGTH_LONG).show();
-        } else {
-            cameraManager.registerTorchCallback(torchCallback, null);
+        final Spinner categorySpinner = addSpinner(column, "دسته‌بندی", categories);
+        String[] priceLabels = new String[prices.length];
+        for (int i = 0; i < prices.length; i++) {
+            priceLabels[i] = "تا " + prices[i] + " دلار";
         }
+        final Spinner priceSpinner = addSpinner(column, "حداکثر قیمت یک عدد (دلار)", priceLabels);
+        final Spinner orderSpinner = addSpinner(column, "حداقل سفارش", orderLabels);
+        final Spinner marketSpinner = addSpinner(column, "وضعیت بازار ایران", markets);
 
-        sphereHolder.setOnClickListener(v -> {
-            if (state == ST_ALIVE) {
-                if (!ending) tapEnd();
-            } else if (state == ST_ON || state == ST_OFF) {
-                toggleTorch();
+        Button searchButton = new Button(this);
+        searchButton.setText("جستجوی عمیق");
+        column.addView(searchButton);
+
+        resultBox = new TextView(this);
+        resultBox.setTextColor(0xFFFFFFFF);
+        resultBox.setTextSize(16f);
+        resultBox.setPadding(0, 32, 0, 16);
+        column.addView(resultBox);
+
+        openButton = new Button(this);
+        openButton.setText("باز کردن صفحه محصول در علی‌بابا");
+        openButton.setVisibility(View.GONE);
+        openButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openProduct(productUrl);
             }
         });
-    }
+        column.addView(openButton);
 
-    private void applyState(boolean on) {
-        forestView.animate().alpha(on ? 1f : 0f).setDuration(600).start();
-        mossSphere.animate().alpha(on ? 1f : 0f).setDuration(450).start();
-        whiteCircle.animate().alpha(on ? 0f : 1f).setDuration(450).start();
-        shadow.animate().alpha(on ? 1f : 0f).setDuration(600).start();
-        if (on) {
-            startFloating();
-        } else {
-            stopFloating();
-        }
-    }
-
-    // Tap on the forest while the torch is on: the forest comes alive, torch goes off,
-    // the moss sphere dissolves over 3 seconds. Tap again: everything returns.
-    private void onForestTap() {
-        if (state == ST_ON) {
-            goAlive();
-        } else if (state == ST_ALIVE && !ending) {
-            tapEnd();
-        }
-    }
-
-    // Music: res/raw/forest_music.(mp3|ogg|m4a|wav). Starts from the beginning every time the forest comes alive.
-    private void startMusic() {
-        stopMusic();
-        int id = getResources().getIdentifier("forest_music", "raw", getPackageName());
-        if (id == 0) {
-            id = getResources().getIdentifier("psy_music", "raw", getPackageName());
-        }
-        if (id == 0) {
-            return;
-        }
-        try {
-            music = MediaPlayer.create(this, id);
-            if (music != null) {
-                music.setLooping(false);
-                music.start();
-            }
-        } catch (RuntimeException e) {
-            music = null;
-        }
-    }
-
-    private void stopMusic() {
-        if (music != null) {
-            try {
-                music.stop();
-            } catch (RuntimeException e) {
-                // already stopped
-            }
-            music.release();
-            music = null;
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        // leaving the app during the journey ends it: back to the still forest
-        if (state == ST_ALIVE && !ending) {
-            ending = true;
-            stopMusic();
-            glView.stopNow();
-            glView.setVisibility(View.GONE);
-            restoreForest();
-        }
-        glView.onPause();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        glView.onResume();
-    }
-
-    private void goAlive() {
-        state = ST_ALIVE;
-        ending = false;
-        startMusic();
-        glView.setVisibility(View.VISIBLE);
-        glView.startJourney(this::onVideoCompleted);
-        if (torchCameraId != null) {
-            try {
-                cameraManager.setTorchMode(torchCameraId, false);
-            } catch (CameraAccessException | IllegalArgumentException e) {
-                // ignore: the visuals still run
-            }
-        }
-        mossSphere.animate().cancel();
-        shadow.animate().cancel();
-        mossSphere.animate().alpha(0f).setDuration(3000)
-                .setInterpolator(new AccelerateDecelerateInterpolator())
-                .withEndAction(() -> {
-                    if (state == ST_ALIVE) stopFloating();
+        searchButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openButton.setVisibility(View.GONE);
+                resultBox.setText("در حال جستجو...");
+                final String word = searchWords[categorySpinner.getSelectedItemPosition()];
+                final int maxPrice = prices[priceSpinner.getSelectedItemPosition()];
+                final int maxOrder = orderValues[orderSpinner.getSelectedItemPosition()];
+                final int market = marketSpinner.getSelectedItemPosition();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final Product product = findProduct(word, maxPrice, maxOrder, market);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                showProduct(product);
+                            }
+                        });
+                    }
                 }).start();
-        shadow.animate().alpha(0f).setDuration(3000).start();
-    }
-
-    // the video reached its end: the tree sways 3 s, goes still, the sphere grows back
-    private void onVideoCompleted() {
-        runOnUiThread(() -> {
-            if (state != ST_ALIVE || ending) return;
-            ending = true;
-            glView.endJourney(true, this::afterJourney);
-        });
-    }
-
-    // second tap: everything settles back at once
-    private void tapEnd() {
-        ending = true;
-        stopMusic();
-        glView.endJourney(false, this::afterJourney);
-    }
-
-    private void afterJourney() {
-        stopMusic();
-        glView.setVisibility(View.GONE);
-        restoreForest();
-    }
-
-    private void restoreForest() {
-        state = ST_RESTORING;
-        stopMusic();
-        mossSphere.animate().cancel();
-        shadow.animate().cancel();
-        stopFloating();
-        sphereHolder.animate().cancel();
-        forestView.setAlive(false);
-        if (torchCameraId != null) {
-            try {
-                cameraManager.setTorchMode(torchCameraId, true);
-            } catch (CameraAccessException | IllegalArgumentException e) {
-                // ignore
-            }
-        }
-
-        final float w = rootView.getWidth();
-        final float h = rootView.getHeight();
-        // the sphere is born as a single pixel somewhere among the plants near the ground
-        final float startX = w * (0.28f + 0.44f * random.nextFloat());
-        final float startY = h * (0.72f + 0.12f * random.nextFloat());
-        final float startTx = startX - w / 2f;
-        final float startTy = startY - h / 2f;
-        final float minScale = 1f / holderSizePx;
-        final OvershootInterpolator overshoot = new OvershootInterpolator(0.9f);
-
-        mossSphere.setAlpha(1f);
-        whiteCircle.setAlpha(0f);
-        sphereHolder.setScaleX(minScale);
-        sphereHolder.setScaleY(minScale);
-        sphereHolder.setTranslationX(startTx);
-        sphereHolder.setTranslationY(startTy);
-
-        if (restoreAnim != null) restoreAnim.cancel();
-        restoreAnim = ValueAnimator.ofFloat(0f, 1f);
-        restoreAnim.setDuration(1900);
-        restoreAnim.addUpdateListener(a -> {
-            float lin = (Float) a.getAnimatedValue();
-            float f = overshoot.getInterpolation(Math.min(1f, lin / 0.75f));
-            float sc = minScale + (1f - minScale) * f;
-            float tx = startTx * (1f - f);
-            float ty = startTy * (1f - f);
-            sphereHolder.setScaleX(sc);
-            sphereHolder.setScaleY(sc);
-            sphereHolder.setTranslationX(tx);
-            sphereHolder.setTranslationY(ty);
-            shadow.setAlpha(Math.min(1f, f));
-            shadow.setScaleX(sc);
-            shadow.setScaleY(0.22f * sc);
-            shadow.setTranslationX(tx);
-            shadow.setTranslationY(ty + holderSizePx * 0.80f * sc);
-            // a very soft, transparent water ripple travels out from the sphere over the whole screen
-            forestView.setRipple(lin, w / 2f + tx, h / 2f + ty);
-        });
-        restoreAnim.addListener(new android.animation.AnimatorListenerAdapter() {
-            private boolean cancelled = false;
-
-            @Override
-            public void onAnimationCancel(android.animation.Animator animation) {
-                cancelled = true;
-            }
-
-            @Override
-            public void onAnimationEnd(android.animation.Animator animation) {
-                forestView.setRipple(0f, 0f, 0f);
-                if (cancelled) return;
-                sphereHolder.setScaleX(1f);
-                sphereHolder.setScaleY(1f);
-                sphereHolder.setTranslationX(0f);
-                shadow.setTranslationX(0f);
-                shadow.setTranslationY(holderSizePx * 0.80f);
-                shadow.setScaleX(1f);
-                shadow.setScaleY(0.22f);
-                shadow.setAlpha(1f);
-                state = ST_ON;
-                ending = false;
-                startFloating();
             }
         });
-        restoreAnim.start();
+
+        setContentView(root);
     }
 
-    private void startFloating() {
-        if (floatAnim != null) {
-            floatAnim.cancel();
+    private Spinner addSpinner(LinearLayout parent, String label, String[] items) {
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextColor(0xFFFFFFFF);
+        text.setPadding(0, 32, 0, 8);
+        parent.addView(text);
+        Spinner spinner = new Spinner(this);
+        spinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, items));
+        spinner.setBackgroundColor(0xCCFFFFFF);
+        parent.addView(spinner);
+        return spinner;
+    }
+
+    static class Product {
+        String title;
+        double price;
+        int minOrder;
+        double rating;
+        int reviews;
+        String url;
+
+        Product(String title, double price, int minOrder, double rating, int reviews, String url) {
+            this.title = title;
+            this.price = price;
+            this.minOrder = minOrder;
+            this.rating = rating;
+            this.reviews = reviews;
+            this.url = url;
         }
-        floatAnim = ValueAnimator.ofFloat(0f, 1f);
-        floatAnim.setDuration(2300);
-        floatAnim.setRepeatCount(ValueAnimator.INFINITE);
-        floatAnim.setRepeatMode(ValueAnimator.REVERSE);
-        floatAnim.setInterpolator(new AccelerateDecelerateInterpolator());
-        floatAnim.addUpdateListener(a -> {
-            float f = (Float) a.getAnimatedValue();
-            sphereHolder.setTranslationY(-amplitude * f);
-            float s = 1f - 0.2f * f;          // shadow shrinks as the sphere rises
-            shadow.setScaleX(s);
-            shadow.setScaleY(0.22f * s);
-        });
-        floatAnim.start();
     }
 
-    private void stopFloating() {
-        if (floatAnim != null) {
-            floatAnim.cancel();
-            floatAnim = null;
-        }
-        sphereHolder.animate().translationY(0f).setDuration(300).start();
-        shadow.setScaleX(1f);
-        shadow.setScaleY(0.22f);
-    }
-
-    private String findTorchCamera() {
+    private Product findProduct(String word, int maxPrice, int maxOrder, int market) {
+        // TODO: call the Alibaba Open Platform product search API here,
+        // keep only price <= maxPrice and minOrder <= maxOrder,
+        // then check the Iran market through the search service and return ONE product.
         try {
-            for (String id : cameraManager.getCameraIdList()) {
-                CameraCharacteristics c = cameraManager.getCameraCharacteristics(id);
-                Boolean hasFlash = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
-                if (Boolean.TRUE.equals(hasFlash)
-                        && facing != null
-                        && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                    return id;
-                }
-            }
-        } catch (CameraAccessException e) {
-            // fall through
+            Thread.sleep(1500);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
-        return null;
+        return new Product("نمونه: " + word, maxPrice * 0.8, maxOrder, 4.8, 640,
+            "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(word));
     }
 
-    private void toggleTorch() {
-        if (torchCameraId == null) {
-            return;
-        }
-        try {
-            cameraManager.setTorchMode(torchCameraId, !torchOn);
-        } catch (CameraAccessException | IllegalArgumentException e) {
-            Toast.makeText(this, "Could not control the flash", Toast.LENGTH_SHORT).show();
-        }
+    private void showProduct(Product p) {
+        productUrl = p.url;
+        resultBox.setText(p.title
+            + "\nقیمت یک عدد: " + p.price + " دلار"
+            + "\nحداقل سفارش: " + p.minOrder + " عدد"
+            + "\nامتیاز: " + p.rating + " از " + p.reviews + " نظر");
+        openButton.setVisibility(View.VISIBLE);
     }
 
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (floatAnim != null) {
-            floatAnim.cancel();
-        }
-        if (restoreAnim != null) {
-            restoreAnim.cancel();
-        }
-        stopMusic();
-        glView.stopNow();
-        if (torchCameraId != null) {
-            cameraManager.unregisterTorchCallback(torchCallback);
-        }
+    private void openProduct(String url) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        startActivity(intent);
     }
-            }
+}
