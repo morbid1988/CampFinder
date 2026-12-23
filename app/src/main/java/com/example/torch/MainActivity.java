@@ -259,7 +259,7 @@ public class MainActivity extends Activity {
         backToApp = text("بازگشت به اپ", 16);
         backToApp.setGravity(Gravity.CENTER);
         backToApp.setBackground(glass(dp(24), 0xF2FFFFFF, 0xD9FFFFFF));
-        backToApp.setVisibility(View.GONE);
+        backToApp.setVisibility(View.GONE);bouncy(backToApp);
         backToApp.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -954,14 +954,23 @@ public class MainActivity extends Activity {
         button.setLayoutParams(lp);
         return button;
     }
-
+    private void softTap() {
+        android.os.Vibrator vibrator =
+            (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(android.os.VibrationEffect.createOneShot(12, 60));
+        } else {
+            vibrator.vibrate(12);
+        }
+    }
     private void bouncy(final View view) {
         view.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
-                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    softTap();
                     v.animate().scaleX(0.96f).scaleY(0.9f).translationZ(-v.getElevation())
                         .setStartDelay(0).setDuration(80).start();
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
