@@ -88,7 +88,7 @@ class SearchEngine {
 
     /** JavaScript function that returns the visible slider of Alibaba's human check, or null. */
     static final String FIND_SLIDER = "function(){var s=['.nc-container','#nocaptcha','[id^=nc_][id$=_wrapper]',"
-        + "'.nc_scale','iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog'];"
+        + "'.nc_scale','iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog','.baxia-dialog-content','[id*=baxia]'];"
         + "for(var i=0;i<s.length;i++){var l=document.querySelectorAll(s[i]);for(var j=0;j<l.length;j++){"
         + "var r=l[j].getBoundingClientRect(),ok=r.width>40&&r.height>20&&r.bottom>0&&r.right>0;"
         + "for(var n=l[j];ok&&n&&n.nodeType===1;n=n.parentElement){var c=getComputedStyle(n);"
@@ -193,13 +193,16 @@ class SearchEngine {
         String url = String.valueOf(w.getUrl()).toLowerCase();
         String name = String.valueOf(w.getTitle()).toLowerCase();
         return url.contains("punish") || url.contains("captcha") || url.contains("/sorry/")
-            || name.contains("captcha") || name.contains("verification");
+            || url.contains("_____tmd_____")
+            || name.contains("captcha") || name.contains("verification") || name.contains("security");
     }
 
     private void checkHuman(final int id, final Runnable needed, final Runnable clear) {
         web.evaluateJavascript("(function(){if((" + FIND_SLIDER + ")())return 'slider';"
+            + "var txt=(document.body&&document.body.innerText)||'';"
+            + "if(/errorvchop|slide to verify|drag the slider|verify you are human/i.test(txt))return 'slider';"
             + "return document.readyState==='complete'&&document.body"
-            + "&&document.body.innerText.length>200?'clear':'loading';})()", value -> {
+            + "&&txt.length>200?'clear':'loading';})()", value -> {
             if (id != run) return;
             if (blocked(web) || "\"slider\"".equals(value)) needed.run();
             else clear.run();
@@ -222,7 +225,7 @@ class SearchEngine {
                     watchHuman(id, resume, 0);
                     return;
                 }
-                if (clearLooks < 2) {
+                if (clearLooks < 3) {
                     watchHuman(id, resume, clearLooks + 1);
                     return;
                 }
