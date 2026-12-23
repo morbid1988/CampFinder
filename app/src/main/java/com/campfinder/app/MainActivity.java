@@ -42,6 +42,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.Random;
@@ -50,6 +51,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
     private static final int INK = 0xFF0B1A24;
+    private static final int NAVY_SUBTLE = 0xFF1A3A52;
     private static final int ORANGE = 0xFFFF9A3D;
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
     private final String[] markets = {
@@ -58,6 +60,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private final int[] picked = {0, 5, 3, 0};
     private Bitmap productPhoto;
     private boolean captchaShown;
+    private boolean smokeAnimating;
+    private View captchaHost;
     private WebView page;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -75,6 +79,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private View title;
     private float floatX, floatY, aimX, aimY;
     private ValueAnimator hover;
+
+    private boolean pouring;
+    private View filters;
+    private boolean melted;
+    private MeltView melting;
 
     private final SensorEventListener tilt = new SensorEventListener() {
         @Override
@@ -104,6 +113,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     protected void onPause() {
         SearchService.screen = null;
         releaseBrowser();
+        removeCaptchaHost();
         if (captchaShown) removeOverlay();
         ((SensorManager) getSystemService(Context.SENSOR_SERVICE)).unregisterListener(tilt);
         super.onPause();
@@ -276,6 +286,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         }
+        removeCaptchaHost();
         closeOverlay();
         captchaShown = false;
         if (SearchService.engine != null && SearchService.engine.waitingForHuman) {
@@ -298,6 +309,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
         if (captchaShown) {
             captchaShown = false;
             closeOverlay();
+            if (captchaHost != null && !smokeAnimating) {
+                smokeOutCaptchaAndContinue();
+                return;
+            }
         }
         setGlow(engine != null && engine.running ? 1 : 0);
         if (engine != null && engine.running) setMelted(true, false);
@@ -311,7 +326,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         String json = SearchService.saved(this).getString("result", null);
         if (json == null) {
-            if (overlay == null && (engine == null || !engine.running)) setMelted(false, true);
+            if (overlay == null && captchaHost == null && (engine == null || !engine.running)) {
+                setMelted(false, true);
+            }
             return;
         }
         SearchService.saved(this).edit().remove("result").apply();
@@ -335,63 +352,143 @@ public class MainActivity extends Activity implements SearchService.Screen {
         SearchEngine engine = SearchService.engine;
         if (engine == null) return;
         removeOverlay();
+        removeCaptchaHost();
+
         SearchEngine.offscreen(engine.web);
         final WebView web = engine.web;
-        LinearLayout box = vertical();
+
+        FrameLayout host = new FrameLayout(this);
+        host.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        host.setClipChildren(false);
+        host.setClipToPadding(false);
+        host.setElevation(dp(24));
+        host.setAlpha(0f);
+
         FrameLayout window = new FrameLayout(this);
         window.setClipChildren(true);
         window.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        web.setAlpha(0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF2FFFFFF);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), 0x80FFFFFF);
+        window.setBackground(bg);
+        window.setElevation(dp(12));
+
+        web.setAlpha(0f);
         window.addView(web, new FrameLayout.LayoutParams(1280, 2400, Gravity.TOP | Gravity.LEFT));
-        TextView wait = text("در حال آماده‌سازی تأیید…", 14);
+
+        TextView wait = text("در حال آماده‌سازی اسلایدر…", 13);
         wait.setGravity(Gravity.CENTER);
         window.addView(wait, new FrameLayout.LayoutParams(-1, -1));
-        box.addView(window, new LinearLayout.LayoutParams(-1, dp(170)));
-        showPanel(box, null, -2, false);
-        focusSlider(web, window, wait, overlay, 0);
+
+        FrameLayout.LayoutParams hostLp = new FrameLayout.LayoutParams(-1, dp(76), Gravity.CENTER);
+        hostLp.topMargin = dp(170);
+        hostLp.leftMargin = dp(24);
+        hostLp.rightMargin = dp(24);
+
+        host.addView(window, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(host, hostLp);
+        captchaHost = host;
+
+        host.animate().alpha(1f).setDuration(280).start();
+        focusSlider(web, window, wait, host, 0);
+    }
+
+    private void removeCaptchaHost() {
+        smokeAnimating = false;
+        if (captchaHost == null) return;
+        View target = captchaHost;
+        captchaHost = null;
+        target.animate().cancel();
+        root.removeView(target);
+    }
+
+    private void smokeOutCaptchaAndContinue() {
+        if (captchaHost == null) {
+            handler.post(this::refresh);
+            return;
+        }
+        smokeAnimating = true;
+        final View target = captchaHost;
+        captchaHost = null;
+        if (target.getWidth() > 0 && target.getHeight() > 0) {
+            try {
+                Bitmap shot = Bitmap.createBitmap(target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
+                target.draw(new Canvas(shot));
+                VaporView.play(root, shot, target.getLeft(), target.getTop() + target.getTranslationY());
+            } catch (Exception ignored) {
+            }
+        }
+        Haptics.tap(this);
+        target.animate()
+            .alpha(0f)
+            .scaleX(1.18f)
+            .scaleY(1.18f)
+            .translationYBy(-dp(32))
+            .setDuration(420)
+            .setInterpolator(new AccelerateInterpolator(1.4f))
+            .withEndAction(() -> {
+                smokeAnimating = false;
+                root.removeView(target);
+                handler.post(this::refresh);
+            })
+            .start();
     }
 
     private void dismiss() {
         SearchEngine engine = SearchService.engine;
         if (captchaShown && engine != null && engine.waitingForHuman) {
             captchaShown = false;
+            removeCaptchaHost();
             closeOverlay();
             SearchService.stop(this);
             setGlow(0);
             setMelted(false, true);
             return;
         }
+        removeCaptchaHost();
         closeOverlay();
     }
 
     private void focusSlider(final WebView web, final FrameLayout window, final View wait,
-            final View popup, final int attempt) {
+            final View host, final int attempt) {
         handler.postDelayed(() -> {
-            if (overlay != popup) return;
+            if (captchaHost != host || isFinishing()) return;
             web.evaluateJavascript("(function(){var e=(" + SearchEngine.FIND_SLIDER + ")();if(!e)return null;"
                 + "var r=e.getBoundingClientRect(),v=window.visualViewport;"
-                + "return [r.left-v.offsetLeft,r.top-v.offsetTop,r.width,r.height,v.width];})()", value -> {
-                    if (overlay != popup) return;
+                + "var ox=v?v.offsetLeft:0,oy=v?v.offsetTop:0,vw=v?v.width:window.innerWidth;"
+                + "return [r.left-ox,r.top-oy,r.width,r.height,vw];})()", value -> {
+                    if (captchaHost != host || isFinishing()) return;
                     float w = window.getWidth(), h = window.getHeight();
+                    if (w <= 0 || h <= 0) {
+                        focusSlider(web, window, wait, host, attempt + 1);
+                        return;
+                    }
                     try {
-                        org.json.JSONArray r = new org.json.JSONArray(value);
-                        float ratio = 1280f / (float) r.getDouble(4);
-                        float sw = (float) r.getDouble(2) * ratio, sh = (float) r.getDouble(3) * ratio;
-                        float scale = Math.min(w * 0.92f / sw, h * 0.8f / sh);
-                        float cx = (float) r.getDouble(0) * ratio + sw / 2, cy = (float) r.getDouble(1) * ratio + sh / 2;
-                        place(web, scale, w / 2 - cx * scale, h / 2 - cy * scale);
+                        JSONArray r = new JSONArray(value);
+                        float vw = (float) r.optDouble(4, 1280f);
+                        float ratio = 1280f / Math.max(1f, vw);
+                        float left = (float) r.getDouble(0) * ratio;
+                        float top = (float) r.getDouble(1) * ratio;
+                        float sw = Math.max(1f, (float) r.getDouble(2) * ratio);
+                        float sh = Math.max(1f, (float) r.getDouble(3) * ratio);
+
+                        float scale = Math.min((w * 0.96f) / sw, (h * 0.9f) / sh);
+                        float cx = left + sw / 2f;
+                        float cy = top + sh / 2f;
+                        place(web, scale, w / 2f - cx * scale, h / 2f - cy * scale);
                         wait.setVisibility(View.GONE);
                     } catch (Exception notYet) {
                         if (attempt > 10) {
-                            place(web, w / 1280f, 0, 0);
+                            place(web, w / 1280f, 0, -dp(45));
                             wait.setVisibility(View.GONE);
                         }
                     }
-                    if (attempt < 8 || wait.getVisibility() == View.VISIBLE) {
-                        focusSlider(web, window, wait, popup, attempt + 1);
+                    if (attempt < 14 || wait.getVisibility() == View.VISIBLE) {
+                        focusSlider(web, window, wait, host, attempt + 1);
                     }
                 });
-        }, 400);
+        }, 350);
     }
 
     private void place(View view, float scale, float x, float y) {
@@ -403,11 +500,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         view.setTranslationY(y);
         view.setAlpha(1);
     }
-
-    private boolean pouring;
-    private View filters;
-    private boolean melted;
-    private MeltView melting;
 
     private void setMelted(final boolean away, boolean animate) {
         if (melted == away) return;
@@ -451,8 +543,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
         String cleanTitle = (p.title == null || p.title.trim().isEmpty()
             || p.title.trim().matches("(?i)^(products?|product list|categories|alibaba)$"))
             ? "محصول انتخاب‌شده" : p.title.trim();
-        TextView name = text(cleanTitle, 15);
+        TextView name = text(cleanTitle, 16);
         name.setTextIsSelectable(true);
+        name.setShadowLayer(dp(5), 0, dp(3), 0x99000000);
         box.addView(name);
 
         box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
@@ -650,10 +743,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private View info(String label, String value) {
         LinearLayout row = new LinearLayout(this);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row.setBackground(glass(dp(16), 0xB3FFFFFF, 0x73FFFFFF));
         row.setPadding(dp(12), dp(4), dp(12), dp(4));
-        row.addView(text(label, 13), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(text(value, 14), new LinearLayout.LayoutParams(0, -2, 1.4f));
+        TextView rightLabel = text(label, 13);
+        TextView leftValue = text(value, 14);
+        leftValue.setTextColor(NAVY_SUBTLE);
+        leftValue.setGravity(Gravity.START);
+        row.addView(rightLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(leftValue, new LinearLayout.LayoutParams(0, -2, 1.4f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(5);
         row.setLayoutParams(lp);
@@ -836,7 +934,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     @Override
     public void onBackPressed() {
-        if (overlay != null) {
+        if (overlay != null || captchaHost != null) {
             dismiss();
         } else if (melted && SearchService.engine != null && SearchService.engine.running) {
             SearchService.stop(this);
@@ -946,6 +1044,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix matrix = new Matrix();
         private final RectF bounds = new RectF();
+        private final RectF insetGlow = new RectF();
         private final int[] location = new int[2];
 
         GlassLayout(Context context) {
@@ -984,8 +1083,16 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
                 new int[] {0xD9FFFFFF, 0x80FFFFFF, 0xA6E6F4FF}, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(bounds, radius, radius, paint);
+
+            // هاله نئونی بسیار ملایم (inset glow)
+            insetGlow.set(bounds.left + dp(2), bounds.top + dp(2),
+                bounds.right - dp(2), bounds.bottom - dp(2));
             paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(0x2866C7FF);
+            canvas.drawRoundRect(insetGlow, Math.max(0, radius - dp(2)), Math.max(0, radius - dp(2)), paint);
+
             paint.setStrokeWidth(dp(2));
             paint.setColor(0xE6FFFFFF);
             canvas.drawRoundRect(bounds, radius, radius, paint);
