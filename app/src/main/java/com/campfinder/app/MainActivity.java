@@ -88,6 +88,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private final SensorEventListener tilt = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
+            if (event == null || event.values == null || event.values.length < 2) return;
             float limit = dp(9);
             aimX = Math.max(-limit, Math.min(limit, aimX * 0.97f - event.values[1] * dp(1)));
             aimY = Math.max(-limit, Math.min(limit, aimY * 0.97f - event.values[0] * dp(1)));
@@ -102,8 +103,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
     protected void onResume() {
         super.onResume();
         SensorManager sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
-        Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        if (gyro != null) sensors.registerListener(tilt, gyro, SensorManager.SENSOR_DELAY_GAME);
+        if (sensors != null) {
+            Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            if (gyro != null) sensors.registerListener(tilt, gyro, SensorManager.SENSOR_DELAY_GAME);
+        }
         SearchService.screen = this;
         captchaShown = false;
         handler.post(this::refresh);
@@ -115,7 +118,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         releaseBrowser();
         removeCaptchaHost();
         if (captchaShown) removeOverlay();
-        ((SensorManager) getSystemService(Context.SENSOR_SERVICE)).unregisterListener(tilt);
+        SensorManager sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensors != null) sensors.unregisterListener(tilt);
         super.onPause();
     }
 
@@ -350,7 +354,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void showCaptcha() {
         SearchEngine engine = SearchService.engine;
-        if (engine == null) return;
+        if (engine == null || engine.web == null) return;
         removeOverlay();
         removeCaptchaHost();
 
@@ -390,6 +394,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         root.addView(host, hostLp);
         captchaHost = host;
 
+        Haptics.soft(this);
         host.animate().alpha(1f).setDuration(280).start();
         focusSlider(web, window, wait, host, 0);
     }
@@ -419,7 +424,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             } catch (Exception ignored) {
             }
         }
-        Haptics.tap(this);
+        Haptics.strong(this);
         target.animate()
             .alpha(0f)
             .scaleX(1.18f)
@@ -779,6 +784,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             View option = pill(items[i], () -> {
                 picked[slot] = index;
                 field.setText(items[index] + "  ▾");
+                Haptics.soft(this);
                 closeOverlay();
             });
             if (i == picked[slot]) option.setBackground(glass(dp(22), 0xF2FFC089, 0xCCFF9A3D));
@@ -890,8 +896,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
         releaseBrowser();
         releasePage();
         View panel = old.getChildAt(0);
-        panel.animate().scaleX(0.1f).scaleY(0.05f).setStartDelay(0).setDuration(260)
-            .setInterpolator(new AccelerateInterpolator()).start();
+        if (panel != null) {
+            panel.animate().scaleX(0.1f).scaleY(0.05f).setStartDelay(0).setDuration(260)
+                .setInterpolator(new AccelerateInterpolator()).start();
+        }
         SearchEngine running = SearchService.engine;
         if (running == null || !running.running) setMelted(false, true);
         old.animate().alpha(0).setDuration(280).withEndAction(() -> root.removeView(old)).start();
@@ -907,17 +915,22 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void releaseBrowser() {
         SearchEngine engine = SearchService.engine;
-        if (engine != null && engine.web.getParent() != null) SearchEngine.offscreen(engine.web);
+        if (engine != null && engine.web != null && engine.web.getParent() != null) {
+            SearchEngine.offscreen(engine.web);
+        }
     }
 
     private void vaporize(View panel) {
         if (overlay == null || panel.getWidth() == 0 || panel.getHeight() == 0) return;
-        Bitmap shot = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
-        panel.draw(new Canvas(shot));
-        float x = panel.getLeft(), y = panel.getTop() + panel.getTranslationY();
-        Haptics.strong(this);
-        panel.setVisibility(View.INVISIBLE);
-        VaporView.play(root, shot, x, y);
+        try {
+            Bitmap shot = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
+            panel.draw(new Canvas(shot));
+            float x = panel.getLeft(), y = panel.getTop() + panel.getTranslationY();
+            Haptics.strong(this);
+            panel.setVisibility(View.INVISIBLE);
+            VaporView.play(root, shot, x, y);
+        } catch (Exception ignored) {
+        }
         dismiss();
     }
 
@@ -927,7 +940,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         glow.setDuration(700);
         glow.addUpdateListener(animation -> {
             glowLevel = (Float) animation.getAnimatedValue();
-            searchButton.invalidate();
+            if (searchButton != null) searchButton.invalidate();
         });
         glow.start();
     }
@@ -947,8 +960,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     @Override
     protected void onDestroy() {
-        hover.cancel();
+        if (hover != null) hover.cancel();
         if (dayNight != null) dayNight.cancel();
+        if (glow != null) glow.cancel();
         handler.removeCallbacksAndMessages(null);
         if (isFinishing()) SearchService.stop(this);
         super.onDestroy();
@@ -1056,6 +1070,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (blurred == null || blurred.isRecycled()) {
+                super.onDraw(canvas);
+                return;
+            }
             View top = getRootView();
             float scale = Math.max((float) top.getWidth() / blurred.getWidth(),
                 (float) top.getHeight() / blurred.getHeight());
@@ -1068,18 +1086,26 @@ public class MainActivity extends Activity implements SearchService.Screen {
             bounds.set(dp(1), dp(1), getWidth() - dp(1), getHeight() - dp(1));
             float radius = dp(30);
 
+            paint.reset();
+            paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xFF000000);
             paint.setShader(shader);
             canvas.drawRoundRect(bounds, radius, radius, paint);
-            if (nightLevel > 0) {
+
+            if (nightLevel > 0 && blurredNight != null && !blurredNight.isRecycled()) {
                 BitmapShader night = new BitmapShader(blurredNight, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 night.setLocalMatrix(matrix);
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setStyle(Paint.Style.FILL);
                 paint.setShader(night);
                 paint.setAlpha(Math.round(255 * nightLevel));
                 canvas.drawRoundRect(bounds, radius, radius, paint);
-                paint.setColor(0xFF000000);
             }
+
+            paint.reset();
+            paint.setAntiAlias(true);
+            paint.setStyle(Paint.Style.FILL);
             paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
                 new int[] {0xD9FFFFFF, 0x80FFFFFF, 0xA6E6F4FF}, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(bounds, radius, radius, paint);
@@ -1087,13 +1113,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
             // هاله نئونی بسیار ملایم (inset glow)
             insetGlow.set(bounds.left + dp(2), bounds.top + dp(2),
                 bounds.right - dp(2), bounds.bottom - dp(2));
-            paint.setShader(null);
+            paint.reset();
+            paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(2));
             paint.setColor(0x2866C7FF);
             canvas.drawRoundRect(insetGlow, Math.max(0, radius - dp(2)), Math.max(0, radius - dp(2)), paint);
 
-            paint.setStrokeWidth(dp(2));
             paint.setColor(0xE6FFFFFF);
             canvas.drawRoundRect(bounds, radius, radius, paint);
         }
