@@ -32,25 +32,43 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     static void start(Context c, int[] picked) {
         saved(c).edit().clear().apply();
-        c.startForegroundService(new Intent(c, SearchService.class).putExtra("picked", picked));
+        Intent intent = new Intent(c, SearchService.class).putExtra("picked", picked);
+        if (Build.VERSION.SDK_INT >= 26) {
+            c.startForegroundService(intent);
+        } else {
+            c.startService(intent);
+        }
     }
 
     /** Cancels the search and forgets its notifications and result. */
     static void stop(Context c) {
-        if (engine != null) {
-            engine.cancel();
-            engine.web.loadUrl("about:blank");
-            engine = null;
+        stopInternal(c, true);
+    }
+
+    private static void stopInternal(Context c, boolean stopServiceIntent) {
+        SearchEngine current = engine;
+        engine = null;
+        if (current != null) {
+            current.cancel();
+            try {
+                current.web.stopLoading();
+                current.web.loadUrl("about:blank");
+            } catch (Exception ignored) {
+            }
         }
         saved(c).edit().clear().apply();
-        c.getSystemService(NotificationManager.class).cancel(2);
-        c.stopService(new Intent(c, SearchService.class));
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(2);
+        if (stopServiceIntent) {
+            c.stopService(new Intent(c, SearchService.class));
+        }
     }
 
     /** The app was swiped away from the recent apps. */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        stop(this);
+        stopInternal(this, false);
+        stopSelf();
         super.onTaskRemoved(rootIntent);
     }
 
@@ -58,10 +76,12 @@ public class SearchService extends Service implements SearchEngine.Listener {
     public void onCreate() {
         super.onCreate();
         NotificationManager n = getSystemService(NotificationManager.class);
-        n.createNotificationChannel(new NotificationChannel("progress", "در حال جستجو",
-            NotificationManager.IMPORTANCE_LOW));
-        n.createNotificationChannel(new NotificationChannel("result", "نتیجه جستجو",
-            NotificationManager.IMPORTANCE_HIGH));
+        if (n != null && Build.VERSION.SDK_INT >= 26) {
+            n.createNotificationChannel(new NotificationChannel("progress", "در حال جستجو",
+                NotificationManager.IMPORTANCE_LOW));
+            n.createNotificationChannel(new NotificationChannel("result", "نتیجه جستجو",
+                NotificationManager.IMPORTANCE_HIGH));
+        }
     }
 
     @Override
@@ -74,34 +94,46 @@ public class SearchService extends Service implements SearchEngine.Listener {
         }
         int[] picked = intent == null ? null : intent.getIntArrayExtra("picked");
         if (picked == null) {
+            stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
         }
         if (engine != null) engine.cancel();
         engine = new SearchEngine(this, this);
         release();
-        wake = getSystemService(PowerManager.class)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "campfinder:search");
-        wake.acquire(15 * 60 * 1000L);
-        getSystemService(NotificationManager.class).cancel(2);
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm != null) {
+            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "campfinder:search");
+            wake.acquire(15 * 60 * 1000L);
+        }
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(2);
         engine.start(picked);
         return START_NOT_STICKY;
     }
 
     private Notification.Builder note(String channel, String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).putExtra("fromNotification", true),
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+            new Intent(this, MainActivity.class).putExtra("fromNotification", true),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, channel).setSmallIcon(android.R.drawable.ic_menu_search)
-            .setContentTitle("Camp Finder").setContentText(text).setContentIntent(open)
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(this, channel)
+            : new Notification.Builder(this);
+        return b.setSmallIcon(android.R.drawable.ic_menu_search)
+            .setContentTitle("Camp Finder")
+            .setContentText(text)
+            .setContentIntent(open)
             .setAutoCancel(true);
     }
 
     private void alert(String text) {
-        getSystemService(NotificationManager.class).notify(2, note("result", text).build());
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.notify(2, note("result", text).build());
     }
 
     private void tell() {
-        if (screen != null) screen.refresh();
+        Screen target = screen;
+        if (target != null) target.refresh();
     }
 
     @Override
@@ -112,7 +144,8 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     @Override
     public void onCaptchaPassed() {
-        getSystemService(NotificationManager.class).cancel(2);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(2);
         tell();
     }
 
@@ -122,7 +155,6 @@ public class SearchService extends Service implements SearchEngine.Listener {
             JSONObject o = p.toJson().put("closest", closest);
             saved(this).edit().putString("result", o.toString()).apply();
         } catch (Exception ignored) {
-            // Only numbers and text are stored.
         }
         finish("محصول پیدا شد: " + p.title);
     }
@@ -137,12 +169,21 @@ public class SearchService extends Service implements SearchEngine.Listener {
         if (screen == null) alert(text);
         tell();
         release();
-        stopForeground(true);
+        if (Build.VERSION.SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
         stopSelf();
     }
 
     private void release() {
-        if (wake != null && wake.isHeld()) wake.release();
+        if (wake != null && wake.isHeld()) {
+            try {
+                wake.release();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     /** Android limits how long this kind of service may run. */
