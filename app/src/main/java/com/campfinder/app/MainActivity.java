@@ -439,6 +439,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
         showProduct(p, closest);
     }
 
+    private boolean isProductUrl(String url) {
+        return url != null && url.matches(".*[/]product(-detail)?[/].*[0-9]{6,}[.]html.*");
+    }
+
     private void showProduct(final Product p, final boolean closest) {
         final Bitmap image = productPhoto;
         final LinearLayout box = vertical();
@@ -469,8 +473,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
             }
         }
 
-        box.addView(pill("مشاهده صفحه محصول", () -> showPage(p, closest)));
-        box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
+        if (isProductUrl(p.url)) {
+            box.addView(pill("مشاهده صفحه محصول", () -> showPage(p, closest)));
+            box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
+        } else {
+            box.addView(text("لینک مستقیم محصول در دسترس نیست؛ جستجو را دوباره بزن.", 13));
+        }
 
         final GlassLayout panel = showPanel(box, null, -2);
         FrameLayout.LayoutParams fitPanel = (FrameLayout.LayoutParams) panel.getLayoutParams();
@@ -494,7 +502,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         for (int i = 0; i < childCount; i++) {
             View child = box.getChildAt(i);
             child.setAlpha(0f);
-            child.setTranslationY(-dp(260) - i * dp(28));
+            child.setTranslationY(-dp(540) - i * dp(55));
         }
 
         panel.post(() -> {
@@ -523,9 +531,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
             child.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setStartDelay(i * 55L)
-                .setDuration(460L)
-                .setInterpolator(new OvershootInterpolator(1.05f))
+                .setStartDelay(i * 65L)
+                .setDuration(520L)
+                .setInterpolator(new OvershootInterpolator(1.06f))
                 .start();
         }
     }
@@ -571,6 +579,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private void showPage(final Product p, final boolean closest) {
+        if (!isProductUrl(p.url)) return;
         removeOverlay();
         final WebView web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -848,7 +857,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void openProduct(String url) {
-        if (url == null || url.trim().isEmpty()) return;
+        if (!isProductUrl(url)) return;
         String clean = url.trim();
         if (clean.startsWith("//")) clean = "https:" + clean;
         try {
