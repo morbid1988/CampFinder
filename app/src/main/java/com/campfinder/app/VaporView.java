@@ -1,0 +1,119 @@
+package com.campfinder.app;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.LinearInterpolator;
+
+import java.util.Random;
+
+/** Turns a picture of the popup into steam that rises, curls, spreads and fades. */
+class VaporView extends View {
+    private final Bitmap shot;
+    private final float left, top;
+    private final int cell, cols, rows;
+    private final int[] color;
+    private final float[] delay, seed;
+    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint[] puffs = new Paint[8];
+    private final Rect from = new Rect();
+    private final RectF to = new RectF();
+    private float time;
+
+    static void play(ViewGroup root, Bitmap shot, float left, float top) {
+        final VaporView v = new VaporView(root.getContext(), shot, left, top);
+        v.setElevation(1000);
+        root.addView(v, new ViewGroup.LayoutParams(-1, -1));
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1.6f);
+        a.setDuration(1600);
+        a.setInterpolator(new LinearInterpolator());
+        a.addUpdateListener(x -> {
+            v.time = (Float) x.getAnimatedValue();
+            v.invalidate();
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                root.removeView(v);
+            }
+        });
+        a.start();
+    }
+
+    private VaporView(Context context, Bitmap shot, float left, float top) {
+        super(context);
+        this.shot = shot;
+        this.left = left;
+        this.top = top;
+        cell = Math.max(8, Math.round(9 * context.getResources().getDisplayMetrics().density));
+        cols = (shot.getWidth() + cell - 1) / cell;
+        rows = (shot.getHeight() + cell - 1) / cell;
+        color = new int[cols * rows];
+        delay = new float[cols * rows];
+        seed = new float[cols * rows];
+        Random random = new Random();
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                int i = y * cols + x;
+                color[i] = shot.getPixel(Math.min(shot.getWidth() - 1, x * cell + cell / 2),
+                    Math.min(shot.getHeight() - 1, y * cell + cell / 2));
+                // The top leaves first; smooth waves make the edge ragged, not a straight line.
+                float wave = (float) (Math.sin(x * 0.31 + y * 0.07) + Math.sin(x * 0.13 - y * 0.23));
+                delay[i] = Math.max(0, 0.55f * y / rows + 0.07f * wave + 0.1f * random.nextFloat() + 0.1f);
+                seed[i] = random.nextFloat() * 6.283f;
+            }
+        }
+        // Eight soft white-to-clear sprites of rising brightness.
+        for (int k = 0; k < puffs.length; k++) {
+            int tone = 185 + k * 10;
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setShader(new RadialGradient(0, 0, 1, Color.argb(255, tone, tone, Math.min(255, tone + 8)),
+                Color.argb(0, tone, tone, tone), Shader.TileMode.CLAMP));
+            puffs[k] = p;
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        float lift = -time * time * cell * 7;
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                int i = y * cols + x;
+                if (Color.alpha(color[i]) < 20) continue;
+                float px = left + x * cell, py = top + y * cell + lift;
+                float age = (time - delay[i]) / 0.75f;
+                if (age <= 0) {
+                    from.set(x * cell, y * cell, Math.min(shot.getWidth(), (x + 1) * cell),
+                        Math.min(shot.getHeight(), (y + 1) * cell));
+                    to.set(px, py, px + from.width() + 0.5f, py + from.height() + 0.5f);
+                    canvas.drawBitmap(shot, from, to, paint);
+                } else if (age < 1 && (x + y) % 2 == 0) {
+                    float s = seed[i];
+                    float cx = px + (float) (Math.sin(age * 5 + s) + Math.sin(py * 0.012 + age * 3))
+                        * cell * 2.2f * age;
+                    float cy = py - age * age * cell * 22 - age * cell * 4;
+                    float radius = cell * (1f + age * 3.2f);
+                    int brightness = (Color.red(color[i]) + Color.green(color[i]) + Color.blue(color[i])) / 3;
+                    Paint p = puffs[brightness * (puffs.length - 1) / 255];
+                    p.setAlpha((int) (110 * (1 - age) * (1 - age) * Math.min(1, age * 8 + 0.4f)));
+                    canvas.save();
+                    canvas.translate(cx, cy);
+                    canvas.scale(radius, radius * 1.25f);
+                    canvas.drawCircle(0, 0, 1, p);
+                    canvas.restore();
+                }
+            }
+        }
+    }
+}

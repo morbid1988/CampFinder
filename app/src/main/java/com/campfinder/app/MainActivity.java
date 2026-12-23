@@ -1,4 +1,4 @@
-package com.example.torch;
+package com.campfinder.app;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
@@ -30,9 +30,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
-import android.webkit.ValueCallback;
 import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -40,68 +38,40 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.InputStream;
-import java.net.URL;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Random;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.view.VelocityTracker;
+import android.view.ViewConfiguration;
 
-public class MainActivity extends Activity {
+import java.util.Random;
+
+public class MainActivity extends Activity implements SearchService.Screen {
 
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
     private static final int INK = 0xFF0B1A24;
     private static final int ORANGE = 0xFFFF9A3D;
-    private static final String LIST_JS = "(function(){\nif(window.__old)return [];\nvar sel='a[href*=\"/product-detail/\"],a[href*=\"/product/\"]';\nvar out=[],seen={};\nvar links=document.querySelectorAll(sel);\nfunction one(el,url){var l=el.querySelectorAll(sel);for(var j=0;j<l.length;j++){if(l[j].href.split('?')[0]!==url)return false;}return true;}\nfor(var i=0;i<links.length&&out.length<40;i++){\nvar a=links[i],url=a.href.split('?')[0];\nif(seen[url])continue;\nvar box=a;\nwhile(box.parentElement&&box.parentElement!==document.body&&one(box.parentElement,url))box=box.parentElement;\nvar text=(box.innerText||'').slice(0,1500);\nif(!/[$€¥￥]\\s*[0-9]/.test(text))continue;\nseen[url]=1;\nvar img=box.querySelector('img');\nvar src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';\nif(src.indexOf('//')===0)src='https:'+src;\nout.push({url:url,text:text,img:src,title:((img&&img.alt)||a.title||a.innerText||'').trim()});\n}\nwindow.scrollBy(0,1200);\nreturn out;\n})()\n";
-    private static final String DIAG_JS = "(function(){\nvar t=(document.body&&document.body.innerText)||'';\nvar i=t.search(/[$€¥￥]\\s*[0-9]/);\nreturn {title:document.title,host:location.host+location.pathname.slice(0,30),links:document.querySelectorAll('a[href*=\"/product\"]').length,chars:t.length,sample:t.slice(Math.max(0,i-80),Math.max(0,i)+160)};\n})()\n";
-    private static final String DETAIL_JS = "(function(){\nif(window.__old)return {side:-1,weight:-1,img:\"\",title:\"\",ready:false,gold:false};\nfunction meta(n){var m=document.querySelector('meta[property=\"'+n+'\"]');return m?m.content:'';}\nwindow.scrollBy(0,1500);\nvar t=(document.body&&document.body.innerText)||'';\nvar s=t.match(/package size[^0-9]{0,20}([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*cm/i);\nvar w=t.match(/gross weight[^0-9]{0,20}([0-9.]+)\\s*kg/i);\nreturn {side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,img:meta('og:image').replace(/^\\/\\//,'https://'),title:meta('og:title'),ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};\n})()\n";
-
-    private final String[] categories = {
-        "چادر و سرپناه", "کیسه خواب و زیرانداز", "کوله‌پشتی", "پخت‌وپز و اجاق",
-        "ظروف و قمقمه", "روشنایی و چراغ", "لباس و کفش کوهنوردی", "ابزار و چاقو",
-        "مبلمان کمپ", "ایمنی و کمک‌های اولیه"
-    };
-    private final String[] searchWords = {
-        "camping tent", "sleeping bag", "camping backpack", "camping stove",
-        "camping cookware", "camping lantern", "hiking clothing", "camping multitool",
-        "camping chair table", "outdoor survival kit"
-    };
-    private final int[] prices = {1, 2, 3, 5, 8, 10, 15, 20, 30, 50};
-    private final int[] orders = {1, 2, 3, 5};
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
     private final String[] markets = {
         "در بازار ایران وجود ندارد", "کمیاب است", "کارایی و قیمت کاملاً برتر"
     };
     private final int[] picked = {0, 5, 3, 0};
+    private Bitmap productPhoto;
+    private boolean captchaShown;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
     private Bitmap blurred;
     private FrameLayout root, overlay;
     private LinearLayout column;
-    private WebView web;
-    private TextView searchButton, status, backToApp;
+        private TextView searchButton;
     private GradientDrawable searchGlass;
     private ValueAnimator glow;
     private float glowLevel;
-    private int run;
     private View title;
     private float floatX, floatY, aimX, aimY;
     private ValueAnimator hover;
-    private boolean closest;
-
-    private final Runnable glowOff = new Runnable() {
-        @Override
-        public void run() {
-            setGlow(0);
-        }
-    };
 
     /** The phone only moves the target a little; the sphere follows it slowly, as if heavy. */
     private final SensorEventListener tilt = new SensorEventListener() {
@@ -123,10 +93,16 @@ public class MainActivity extends Activity {
         SensorManager sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         if (gyro != null) sensors.registerListener(tilt, gyro, SensorManager.SENSOR_DELAY_GAME);
+        SearchService.screen = this;
+        captchaShown = false;
+        handler.post(this::refresh);
     }
 
     @Override
     protected void onPause() {
+        SearchService.screen = null;
+        releaseBrowser();
+        if (captchaShown) removeOverlay();
         ((SensorManager) getSystemService(Context.SENSOR_SERVICE)).unregisterListener(tilt);
         super.onPause();
     }
@@ -157,17 +133,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static class Product {
-        String url, title, image;
-        double price = -1, side = -1, weight = -1, rating = -1;
-        int moq = -1, years = -1;
-        boolean gold;
-
-        double score() {
-            return (years > 0 ? Math.min(years, 10) : 0) + (rating > 0 ? rating * 2 : 0) - price / 10;
-        }
-    }
-
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -183,24 +148,6 @@ public class MainActivity extends Activity {
             Math.max(1, photo.getHeight() / 2), true);
 
         root = new FrameLayout(this);
-
-        // The browser sits behind the background: it loads pages without being seen.
-        web = new WebView(this);
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            + "(KHTML, like Gecko) Chrome/130.0 Safari/537.36");
-        web.getSettings().setUseWideViewPort(true);
-        web.getSettings().setLoadWithOverviewMode(true);
-        android.webkit.CookieManager.getInstance().setCookie("https://www.alibaba.com",
-            "sc_g_cfg_f=sc_b_currency=USD&sc_b_locale=en_US&sc_b_site=US; domain=.alibaba.com; path=/");
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !url.startsWith("https://") && !url.startsWith("http://");
-            }
-        });
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
         ImageView background = new ImageView(this);
         background.setImageBitmap(photo);
@@ -223,9 +170,10 @@ public class MainActivity extends Activity {
         column.setClipChildren(false);
 
         GlassLayout filters = new GlassLayout(this);
+        final int[] prices = SearchEngine.PRICES;
         String[] priceLabels = new String[prices.length];
-        for (int i = 0; i < prices.length; i++) priceLabels[i] = "تا " + prices[i] + " دلار";
-        addDropdown(filters, 0, "دسته‌بندی", categories);
+        for (int i = 0; i < prices.length; i++) priceLabels[i] = "تا " + SearchEngine.PRICES[i] + " دلار";
+        addDropdown(filters, 0, "دسته‌بندی", SearchEngine.CATEGORIES);
         addDropdown(filters, 1, "حداکثر قیمت یک عدد", priceLabels);
         addDropdown(filters, 2, "حداقل سفارش", orderLabels);
         addDropdown(filters, 3, "وضعیت بازار ایران", markets);
@@ -233,9 +181,7 @@ public class MainActivity extends Activity {
         fp.setMargins(0, dp(12), 0, 0);
         column.addView(filters, fp);
 
-        status = text("", 14);
-        status.setGravity(Gravity.CENTER);
-        column.addView(status, new LinearLayout.LayoutParams(-1, 0, 1));
+        column.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
 
         searchButton = new NeonButton(this);
         searchButton.setText("جستجو");
@@ -255,21 +201,6 @@ public class MainActivity extends Activity {
             }
         });
         column.addView(searchButton, new LinearLayout.LayoutParams(-1, dp(60)));
-
-        backToApp = text("بازگشت به اپ", 16);
-        backToApp.setGravity(Gravity.CENTER);
-        backToApp.setBackground(glass(dp(24), 0xF2FFFFFF, 0xD9FFFFFF));
-        backToApp.setVisibility(View.GONE);bouncy(backToApp);
-        backToApp.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showBrowser(false);
-            }
-        });
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(dp(180), dp(48),
-            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        bp.bottomMargin = dp(20);
-        root.addView(backToApp, bp);
 
         setContentView(root);
 
@@ -293,289 +224,80 @@ public class MainActivity extends Activity {
     // ---------- search ----------
 
     private void startSearch() {
-        final int id = ++run;
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
         closeOverlay();
+        captchaShown = false;
+        if (SearchService.engine != null && SearchService.engine.waitingForHuman) {
+            refresh();
+            return;
+        }
+        SearchService.start(this, picked);
         setGlow(1);
-        handler.removeCallbacks(glowOff);
-        handler.postDelayed(glowOff, 5000);
-        closest = false;
-        loadRound(id, 0, new ArrayList<Product>(), new ArrayList<String>());
     }
 
-    /** Three tries: strict words first, then wider words, then the second result page. */
-    private void loadRound(int id, int round, List<Product> found, List<String> urls) {
-        String words = searchWords[picked[0]];
-        if (round == 0) words = "premium multifunctional " + words;
-        status.setText("در حال گشتن علی‌بابا (" + (round + 1) + " از ۳)...");
-        String url = "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(words)
-            + "&pricet=" + prices[picked[1]] + "&moqt=" + orders[picked[2]];
-        if (round == 2) url += "&page=2";
-        load(url);
-        pollList(id, round, 0, found, urls);
-    }
-
-    private void load(final String url) {
-        web.evaluateJavascript("window.__old=1;", new ValueCallback<String>() {
-            @Override
-            public void onReceiveValue(String value) {
-                web.loadUrl(url);
-            }
-        });
-    }
-
-    private boolean blocked() {
-        String url = String.valueOf(web.getUrl()).toLowerCase();
-        String name = String.valueOf(web.getTitle()).toLowerCase();
-        return url.contains("punish") || url.contains("captcha") || name.contains("captcha")
-            || name.contains("verification");
-    }
-
-    private int misses(Product p) {
-        int count = 0;
-        if (!(p.price > 0 && p.price <= prices[picked[1]])) count++;
-        if (!(p.moq > 0 && p.moq <= orders[picked[2]])) count++;
-        if (p.years >= 0 && p.years <= 3) count++;
-        return count;
-    }
-
-    private boolean matches(Product p) {
-        boolean priceOk = p.price > 0 && p.price <= prices[picked[1]];
-        boolean moqOk = p.moq > 0 && p.moq <= orders[picked[2]];
-        boolean yearsOk = p.years < 0 || p.years > 3;
-        return priceOk && moqOk && yearsOk;
-    }
-
-    private void pollList(final int id, final int round, final int attempt,
-            final List<Product> found, final List<String> urls) {
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (id != run) return;
-                web.evaluateJavascript(LIST_JS, new ValueCallback<String>() {
-                    @Override
-                    public void onReceiveValue(String value) {
-                        if (id != run) return;
-                        if (blocked()) {
-                            fail("علی‌بابا تأیید انسانی می‌خواهد. دکمه زیر را بزن، تأیید را انجام بده، برگرد و دوباره جستجو کن.");
-                            return;
-                        }
-                        readList(value, found, urls);
-                        int matching = 0;
-                        for (Product p : found) {
-                            if (matches(p)) matching++;
-                        }
-                        if (attempt < 3 || (found.isEmpty() && attempt < 10)) {
-                            pollList(id, round, attempt + 1, found, urls);
-                        } else if (matching < 3 && round < 2) {
-                            loadRound(id, round + 1, found, urls);
-                        } else {
-                            chooseFrom(id, found);
-                        }
-                    }
-                });
-            }
-        }, 1800);
-    }
-
-    private void readList(String json, List<Product> found, List<String> urls) {
+    /** Shows whatever the background search has reached. Nothing is written on the background. */
+    @Override
+    public void refresh() {
+        SearchEngine engine = SearchService.engine;
+        if (engine != null && engine.waitingForHuman) {
+            if (!captchaShown) showBrowser("تأیید انسانی را همین‌جا انجام بده", null);
+            captchaShown = true;
+            return;
+        }
+        if (captchaShown) {
+            captchaShown = false;
+            closeOverlay();
+        }
+        setGlow(engine != null && engine.running ? 1 : 0);
+        String error = SearchService.saved(this).getString("error", null);
+        if (error != null) {
+            SearchService.saved(this).edit().remove("error").apply();
+            LinearLayout box = vertical();
+            box.addView(text(error, 16));
+            showPanel(box, searchButton, -2);
+            return;
+        }
+        String json = SearchService.saved(this).getString("result", null);
+        if (json == null) return;
+        SearchService.saved(this).edit().remove("result").apply();
         try {
-            JSONArray items = new JSONArray(json);
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject o = items.getJSONObject(i);
-                String url = o.getString("url");
-                if (urls.contains(url)) continue;
-                urls.add(url);
-                String text = o.getString("text").replace(",", "");
-                Product p = new Product();
-                p.url = url;
-                p.image = o.optString("img");
-                p.title = o.optString("title");
-                parseCard(text, p);
-                found.add(p);
-            }
+            final JSONObject o = new JSONObject(json);
+            final Product p = Product.fromJson(o);
+            final boolean closest = o.optBoolean("closest");
+            new Thread(() -> {
+                final Bitmap image = Net.image(p.image);
+                handler.post(() -> {
+                    if (isFinishing()) return;
+                    productPhoto = image;
+                    rain(p, closest);
+                });
+            }).start();
         } catch (Exception ignored) {
-            // The page is not ready yet; the next poll tries again.
+            // Damaged saved data: nothing to show.
         }
     }
 
-    private static void parseCard(String text, Product p) {
-        // Upper end of a price range = the price when buying only a few.
-        Matcher price = Pattern.compile("(?:US\\s*)?\\$\\s*([0-9]+(?:\\.[0-9]+)?)(?:\\s*[-~–]\\s*(?:US\\s*)?\\$?\\s*([0-9]+(?:\\.[0-9]+)?))?")
-            .matcher(text);
-        if (price.find()) p.price = parse(price.group(2) != null ? price.group(2) : price.group(1));
-        p.moq = (int) first(text, "(?i)(?:min(?:\\.|imum)?\\s*order(?:\\s*quantity)?|MOQ)\\s*[:：]?\\s*([0-9]+)");
-        if (p.moq < 0) p.moq = (int) first(text, "(?i)([0-9]+)\\s*(?:pieces?|sets?|units?|pairs?|bags?)\\s*\\(?(?:MOQ|min)");
-        p.years = (int) first(text, "(?i)([0-9]+)\\s*yrs?\\b");
-        p.rating = first(text, "([0-5]\\.[0-9])\\s*(?:/\\s*5|\\()");
-    }
-
-    private static double first(String text, String regex) {
-        Matcher m = Pattern.compile(regex).matcher(text);
-        return m.find() ? parse(m.group(1)) : -1;
-    }
-
-    private static double parse(String s) {
-        try {
-            return Double.parseDouble(s);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
-    private void chooseFrom(int id, List<Product> found) {
-        if (found.isEmpty()) {
-            report(id);
-            return;
-        }
-        List<Product> good = new ArrayList<Product>();
-        for (Product p : found) {
-            if (matches(p)) good.add(p);
-        }
-        if (good.isEmpty()) {
-            closest = true;
-            Product best = null;
-            for (Product p : found) {
-                if (best == null || misses(p) < misses(best)
-                        || (misses(p) == misses(best) && p.score() > best.score())) best = p;
-            }
-            good.add(best);
-        }
-        Collections.sort(good, new Comparator<Product>() {
-            @Override
-            public int compare(Product a, Product b) {
-                return Double.compare(b.score(), a.score());
-            }
-        });
-        inspect(id, good, 0, null);
-    }
-
-    /** Says what the hidden browser actually saw, so a screenshot is enough to fix it. */
-    private void report(final int id) {
-        web.evaluateJavascript(DIAG_JS, new ValueCallback<String>() {
-            @Override
-            public void onReceiveValue(String value) {
-                if (id != run) return;
-                String details = value;
-                try {
-                    JSONObject o = new JSONObject(value);
-                    details = "title: " + o.optString("title") + "\nurl: " + o.optString("host")
-                        + "\nlinks: " + o.optInt("links") + "  chars: " + o.optInt("chars")
-                        + "\n" + o.optString("sample");
-                } catch (Exception ignored) {
-                    // Show the raw answer.
-                }
-                fail("محصولی از صفحه خوانده نشد. از همین پنجره اسکرین‌شات بفرست.\n\n" + details);
-            }
-        });
-    }
-
-    /** Opens the best candidates one by one to check carton size and weight. */
-    private void inspect(final int id, final List<Product> list, final int index, final Product backup) {
-        if (index >= list.size() || index >= 6) {
-            if (backup != null) {
-                found(id, backup);
-            } else {
-                fail("ابعاد یا وزن محصولات بررسی‌شده بیشتر از حد مجاز بود.");
-            }
-            return;
-        }
-        status.setText("بررسی محصول " + (index + 1) + " (ابعاد و وزن)...");
-        load(list.get(index).url);
-        pollDetail(id, list, index, backup, 0);
-    }
-
-    private void pollDetail(final int id, final List<Product> list, final int index,
-            final Product backup, final int attempt) {
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (id != run) return;
-                web.evaluateJavascript(DETAIL_JS, new ValueCallback<String>() {
-                    @Override
-                    public void onReceiveValue(String value) {
-                        if (id != run) return;
-                        Product p = list.get(index);
-                        boolean ready = false;
-                        try {
-                            JSONObject o = new JSONObject(value);
-                            String id2 = productId(p.url);
-                            if (o.optString("href").contains(id2)) {
-                                p.side = o.getDouble("side");
-                                p.weight = o.getDouble("weight");
-                                p.gold = o.optBoolean("gold");
-                                if (o.optString("img").startsWith("http")) p.image = o.getString("img");
-                                if (o.optString("title").length() > 0) p.title = o.getString("title");
-                                ready = o.getBoolean("ready");
-                            }
-                        } catch (Exception ignored) {
-                            // Not loaded yet.
-                        }
-                        boolean complete = ready && p.side > 0 && p.weight > 0;
-                        if (!complete && attempt < 5) {
-                            pollDetail(id, list, index, backup, attempt + 1);
-                        } else if (!closest && (p.side >= 50 || p.weight >= 20)) {
-                            inspect(id, list, index + 1, backup);
-                        } else if (complete && p.side < 30 && p.weight < 5) {
-                            found(id, p);
-                        } else {
-                            boolean better = backup == null
-                                || (backup.side < 0 && p.side > 0);
-                            inspect(id, list, index + 1, better ? p : backup);
-                        }
-                    }
-                });
-            }
-        }, 1800);
-    }
-
-    private static String productId(String url) {
-        Matcher m = Pattern.compile("([0-9]{6,})\\.html").matcher(url);
-        return m.find() ? m.group(1) : url;
-    }
-
-    private void fail(String message) {
-        status.setText("");
+    /** The hidden browser inside a popup, for the human check or the product page. */
+    private void showBrowser(String heading, String url) {
+        SearchEngine engine = SearchService.engine;
+        if (engine == null) return;
+        SearchEngine.offscreen(engine.web);
+        if (url != null) engine.web.loadUrl(url);
         LinearLayout box = vertical();
-        box.addView(text(message, 16));
-        box.addView(pill("دیدن صفحه علی‌بابا", new Runnable() {
-            @Override
-            public void run() {
-                closeOverlay();
-                showBrowser(true);
-            }
-        }));
-        showPanel(box, searchButton, -2);
-    }
-
-    private void found(final int id, final Product p) {
-        status.setText("");
-        web.loadUrl("about:blank");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                Bitmap loaded = null;
-                try {
-                    InputStream in = new URL(p.image).openStream();
-                    loaded = BitmapFactory.decodeStream(in);
-                    in.close();
-                } catch (Exception ignored) {
-                    // The card is shown without a photo.
-                }
-                final Bitmap image = loaded;
-                handler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (id != run || isFinishing()) return;
-                        rain(id, p, image);
-                    }
-                });
-            }
-        }).start();
+        TextView head = text("︿  " + heading, 14);
+        head.setGravity(Gravity.CENTER);
+        box.addView(head, new LinearLayout.LayoutParams(-1, dp(36)));
+        box.addView(engine.web, new LinearLayout.LayoutParams(-1, 0, 1));
+        showPanel(box, null, -1, false);
     }
 
     // ---------- result popup ----------
 
-    private void rain(final int id, final Product p, final Bitmap image) {
+    private void rain(final Product p, final boolean closest) {
+        Haptics.strong(this);
         for (int i = 0; i < 46; i++) {
             final View drop = drop();
             int w = dp(6 + random.nextInt(10));
@@ -596,12 +318,14 @@ public class MainActivity extends Activity {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (id == run) showProduct(p, image);
+                if (!isFinishing()) showProduct(p, closest);
             }
         }, 900);
     }
 
-    private void showProduct(final Product p, Bitmap image) {
+    private void showProduct(final Product p, final boolean closest) {
+        final Bitmap image = productPhoto;
+        final int[] prices = SearchEngine.PRICES, orders = SearchEngine.ORDERS;
         final LinearLayout box = vertical();
         if (image != null) {
             ImageView photo = new ImageView(this);
@@ -610,7 +334,7 @@ public class MainActivity extends Activity {
             box.addView(photo, new LinearLayout.LayoutParams(-1, dp(220)));
         }
         TextView name = text(p.title, 15);
-        name.setMaxLines(2);
+        name.setTextIsSelectable(true);
         box.addView(name);
         StringBuilder problems = new StringBuilder();
         if (!(p.price > 0 && p.price <= prices[picked[1]])) problems.append(" قیمت،");
@@ -623,7 +347,7 @@ public class MainActivity extends Activity {
         if (p.side < 0) unknown.append(" ابعاد،");
         if (p.weight < 0) unknown.append(" وزن،");
         if (!p.gold) unknown.append(" Gold Supplier،");
-        String verdict = problems.length() > 0 ? "رد شرط:" + problems + " (نزدیک‌ترین مورد)"
+        String verdict = closest && problems.length() > 0 ? "رد شرط:" + problems + " (نزدیک‌ترین مورد)"
             : unknown.length() > 0 ? "مشروط؛ خودت چک کن:" + unknown : "شرط‌های خوانده‌شده پاس شد؛ قبل از خرید در صفحه محصول تأیید کن";
         box.addView(text(verdict, 14));
         box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
@@ -631,19 +355,25 @@ public class MainActivity extends Activity {
         box.addView(info("سابقه تأمین‌کننده", p.years > 0 ? p.years + " سال" : "نامشخص"));
         box.addView(info("کارتن / وزن", (p.side > 0 ? "تا " + p.side + " cm" : "ابعاد نامشخص")
             + "  •  " + (p.weight > 0 ? p.weight + " kg" : "وزن نامشخص")));
-        box.addView(info("بازار ایران", "تأیید نشده، بررسی کن"));
-        box.addView(pill("مشاهده صفحه محصول", new Runnable() {
-            @Override
-            public void run() {
-                openProduct(p.url);
-            }
-        }));
-        box.addView(pill("بررسی موجودی در ایران", new Runnable() {
-            @Override
-            public void run() {
-                checkIran(p);
-            }
-        }));
+        String code = "کد علی‌بابا: " + p.id()
+            + (p.model.isEmpty() ? "" : "\nمدل: " + p.model)
+            + (p.brand.isEmpty() ? "" : "\nبرند: " + p.brand)
+            + (p.specs.isEmpty() ? "" : "\n" + p.specs);
+        TextView details = text(code, 13);
+        details.setTextIsSelectable(true);
+        box.addView(details);
+        for (final String[] link : p.links) {
+            box.addView(pill("موجود در " + link[0] + ": لینک یافت‌شده", () -> open(link[1])));
+        }
+        if (p.links.isEmpty() && p.unchecked.size() < 3) box.addView(text("در جاهای بررسی‌شده، معادل دقیق و موجود پیدا نشد", 14));
+        if (!p.unchecked.isEmpty()) {
+            box.addView(text("بررسی نشد (خطای اتصال یا مسدود بودن): "
+                + android.text.TextUtils.join("، ", p.unchecked), 13));
+        }
+        box.addView(pill("مشاهده صفحه محصول", () -> showBrowser("صفحه محصول", p.url)));
+        box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
+        box.addView(pill("جستجوی تصویری Google Lens", () ->
+            open("https://lens.google.com/uploadbyurl?url=" + Uri.encode(p.image))));
         final GlassLayout panel = showPanel(box, null, -1);
         box.setScaleX(0);
         box.setScaleY(0);
@@ -668,54 +398,6 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(5);
         row.setLayoutParams(lp);
         return row;
-    }
-
-    private void checkIran(Product p) {
-        LinearLayout box = vertical();
-        box.addView(text("جستجوی همین محصول در:", 16));
-        String[] words = p.title.split("\\s+");
-        StringBuilder query = new StringBuilder();
-        for (int i = 0; i < words.length && i < 4; i++) query.append(words[i]).append(' ');
-        String[][] sites = {
-            {"ترب", "https://torob.com/search/?query=" + Uri.encode(categories[picked[0]])},
-            {"دیجی‌کالا", "https://www.digikala.com/search/?q=" + Uri.encode(categories[picked[0]])},
-            {"گوگل", "https://www.google.com/search?q=" + Uri.encode(query + "خرید ایران")}
-        };
-        for (final String[] site : sites) {
-            box.addView(pill(site[0], new Runnable() {
-                @Override
-                public void run() {
-                    open(site[1]);
-                }
-            }));
-        }
-        final Product product = p;
-        box.addView(pill("بازگشت به محصول", new Runnable() {
-            @Override
-            public void run() {
-                new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        Bitmap loaded = null;
-                        try {
-                            InputStream in = new URL(product.image).openStream();
-                            loaded = BitmapFactory.decodeStream(in);
-                            in.close();
-                        } catch (Exception ignored) {
-                            // Shown without a photo.
-                        }
-                        final Bitmap image = loaded;
-                        handler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                showProduct(product, image);
-                            }
-                        });
-                    }
-                }).start();
-            }
-        }));
-        showPanel(box, null, -2);
     }
 
     // ---------- liquid dropdowns and popups ----------
@@ -764,6 +446,10 @@ public class MainActivity extends Activity {
 
     /** Every popup goes through here: a glass sheet that spreads out like liquid from "origin". */
     private GlassLayout showPanel(View content, final View origin, int height) {
+        return showPanel(content, origin, height, true);
+    }
+
+    private GlassLayout showPanel(View content, final View origin, int height, boolean scrolls) {
         removeOverlay();
         overlay = new FrameLayout(this);
         overlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -775,11 +461,16 @@ public class MainActivity extends Activity {
                 closeOverlay();
             }
         });
-        final GlassLayout panel = new GlassLayout(this);
+        final SwipeSheet panel = new SwipeSheet(this);
         panel.setClickable(true);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        panel.addView(scroll);
+        if (scrolls) {
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(content);
+            panel.scroll = scroll;
+            panel.addView(scroll);
+        } else {
+            panel.addView(content, new LinearLayout.LayoutParams(-1, -1));
+        }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, height, Gravity.CENTER);
         lp.setMargins(dp(20), dp(36), dp(20), dp(36));
         overlay.addView(panel, lp);
@@ -838,6 +529,7 @@ public class MainActivity extends Activity {
         if (overlay == null) return;
         final FrameLayout old = overlay;
         overlay = null;
+        releaseBrowser();
         View panel = old.getChildAt(0);
         panel.animate().scaleX(0.1f).scaleY(0.05f).setStartDelay(0).setDuration(260)
             .setInterpolator(new AccelerateInterpolator()).start();
@@ -850,8 +542,26 @@ public class MainActivity extends Activity {
     }
 
     private void removeOverlay() {
+        releaseBrowser();
         if (overlay != null) root.removeView(overlay);
         overlay = null;
+    }
+
+    private void releaseBrowser() {
+        SearchEngine engine = SearchService.engine;
+        if (engine != null && engine.web.getParent() != null) SearchEngine.offscreen(engine.web);
+    }
+
+    /** Swipe up: the popup evaporates. */
+    private void vaporize(View panel) {
+        if (overlay == null || panel.getWidth() == 0 || panel.getHeight() == 0) return;
+        Bitmap shot = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
+        panel.draw(new Canvas(shot));
+        float x = panel.getLeft(), y = panel.getTop() + panel.getTranslationY();
+        Haptics.strong(this);
+        panel.setVisibility(View.INVISIBLE);
+        VaporView.play(root, shot, x, y);
+        closeOverlay();
     }
 
     // ---------- helpers ----------
@@ -870,25 +580,10 @@ public class MainActivity extends Activity {
         glow.start();
     }
 
-    private void showBrowser(boolean show) {
-        web.setVisibility(View.VISIBLE);
-        if (show) {
-            web.bringToFront();
-            backToApp.bringToFront();
-            backToApp.setElevation(dp(10));
-        } else {
-            root.removeView(web);
-            root.addView(web, 0);
-        }
-        backToApp.setVisibility(show ? View.VISIBLE : View.GONE);
-    }
-
     @Override
     public void onBackPressed() {
         if (overlay != null) {
             closeOverlay();
-        } else if (backToApp.getVisibility() == View.VISIBLE) {
-            showBrowser(false);
         } else {
             super.onBackPressed();
         }
@@ -896,10 +591,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        run++;
         hover.cancel();
         handler.removeCallbacksAndMessages(null);
-        web.destroy();
         super.onDestroy();
     }
 
@@ -954,23 +647,13 @@ public class MainActivity extends Activity {
         button.setLayoutParams(lp);
         return button;
     }
-    private void softTap() {
-        android.os.Vibrator vibrator =
-            (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-        if (vibrator == null || !vibrator.hasVibrator()) return;
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            vibrator.vibrate(android.os.VibrationEffect.createOneShot(12, 60));
-        } else {
-            vibrator.vibrate(12);
-        }
-    }
     private void bouncy(final View view) {
         view.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
-                    softTap();
+                    Haptics.tap(v.getContext());
                     v.animate().scaleX(0.96f).scaleY(0.9f).translationZ(-v.getElevation())
                         .setStartDelay(0).setDuration(80).start();
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -1042,6 +725,62 @@ public class MainActivity extends Activity {
             paint.setStrokeWidth(dp(2));
             paint.setColor(0xE6FFFFFF);
             canvas.drawRoundRect(bounds, radius, radius, paint);
+        }
+    }
+
+    /** A glass popup that follows an upward swipe and evaporates when let go. */
+    private class SwipeSheet extends GlassLayout {
+        ScrollView scroll;
+        private float downX, downY;
+        private boolean dragging;
+        private VelocityTracker speed;
+
+        SwipeSheet(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downX = e.getRawX();
+                downY = e.getRawY();
+                dragging = false;
+            } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float up = downY - e.getRawY();
+                // With a web page inside, only the top strip swipes, so the page keeps its gestures.
+                int[] place = new int[2];
+                getLocationOnScreen(place);
+                boolean free = scroll != null ? !scroll.canScrollVertically(1) : downY - place[1] < dp(56);
+                if (free && up > ViewConfiguration.get(getContext()).getScaledTouchSlop()
+                        && up > Math.abs(e.getRawX() - downX)) dragging = true;
+            }
+            return dragging;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (speed == null) speed = VelocityTracker.obtain();
+            MotionEvent raw = MotionEvent.obtain(e);
+            raw.setLocation(e.getRawX(), e.getRawY());
+            speed.addMovement(raw);
+            raw.recycle();
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX = e.getRawX();
+                downY = e.getRawY();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                setTranslationY(Math.min(0, e.getRawY() - downY));
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                speed.computeCurrentVelocity(1000);
+                boolean gone = action == MotionEvent.ACTION_UP && (getTranslationY() < -dp(110)
+                    || (getTranslationY() < -dp(30) && speed.getYVelocity() < -dp(500)));
+                speed.recycle();
+                speed = null;
+                dragging = false;
+                if (gone) vaporize(this);
+                else animate().translationY(0).setDuration(250).start();
+            }
+            return true;
         }
     }
 }
