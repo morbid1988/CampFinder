@@ -284,6 +284,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void showCaptcha() {
         SearchEngine engine = SearchService.engine;
         if (engine == null) return;
+        // Close any old popup first: closing one takes the browser back out of the popup.
+        removeOverlay();
         SearchEngine.offscreen(engine.web);
         LinearLayout box = vertical();
         TextView head = text("︿  اسلایدر را بکش", 14);
@@ -562,8 +564,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void removeOverlay() {
+        if (overlay == null) return;
         releaseBrowser();
-        if (overlay != null) root.removeView(overlay);
+        root.removeView(overlay);
         overlay = null;
     }
 
