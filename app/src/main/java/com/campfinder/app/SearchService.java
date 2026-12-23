@@ -23,6 +23,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     static Screen screen;
     static SearchEngine engine;
+    private static volatile boolean resultFound;
 
     private PowerManager.WakeLock wake;
 
@@ -31,6 +32,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
     }
 
     static void start(Context c, int[] picked) {
+        resultFound = false;
         saved(c).edit().clear().apply();
         Intent intent = new Intent(c, SearchService.class).putExtra("picked", picked);
         if (Build.VERSION.SDK_INT >= 26) {
@@ -42,32 +44,47 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     /** Cancels the search and forgets its notifications and result. */
     static void stop(Context c) {
-        stopInternal(c, true);
+        stopInternal(c, true, true);
     }
 
-    private static void stopInternal(Context c, boolean stopServiceIntent) {
+    /** Stops the background service and engine while keeping the found result in prefs if needed. */
+    static void stopAfterFound(Context c) {
+        stopInternal(c, true, false);
+    }
+
+    private static void stopInternal(Context c, boolean stopServiceIntent, boolean clearSaved) {
         SearchEngine current = engine;
         engine = null;
         if (current != null) {
             current.cancel();
             try {
-                current.web.stopLoading();
-                current.web.loadUrl("about:blank");
+                if (current.web != null) {
+                    current.web.stopLoading();
+                    current.web.loadUrl("about:blank");
+                }
             } catch (Exception ignored) {
             }
         }
-        saved(c).edit().clear().apply();
+        if (clearSaved) {
+            resultFound = false;
+            saved(c).edit().clear().apply();
+        } else {
+            saved(c).edit().remove("error").apply();
+        }
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(2);
         if (stopServiceIntent) {
-            c.stopService(new Intent(c, SearchService.class));
+            try {
+                c.stopService(new Intent(c, SearchService.class));
+            } catch (Exception ignored) {
+            }
         }
     }
 
     /** The app was swiped away from the recent apps. */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        stopInternal(this, false);
+        stopInternal(this, false, true);
         stopSelf();
         super.onTaskRemoved(rootIntent);
     }
@@ -98,6 +115,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
             stopSelf();
             return START_NOT_STICKY;
         }
+        resultFound = false;
         if (engine != null) engine.cancel();
         engine = new SearchEngine(this, this);
         release();
@@ -138,12 +156,14 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     @Override
     public void onCaptcha() {
+        if (resultFound) return;
         if (screen == null) alert("علی‌بابا تأیید انسانی می‌خواهد. برای ادامه بزن.");
         tell();
     }
 
     @Override
     public void onCaptchaPassed() {
+        if (resultFound) return;
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(2);
         tell();
@@ -151,16 +171,27 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     @Override
     public void onFound(Product p, boolean closest) {
+        resultFound = true;
         try {
             JSONObject o = p.toJson().put("closest", closest);
-            saved(this).edit().putString("result", o.toString()).apply();
+            saved(this).edit().putString("result", o.toString()).remove("error").apply();
         } catch (Exception ignored) {
+        }
+        SearchEngine current = engine;
+        engine = null;
+        if (current != null) {
+            current.cancel();
+            try {
+                if (current.web != null) current.web.stopLoading();
+            } catch (Exception ignored) {
+            }
         }
         finish("محصول پیدا شد: " + p.title);
     }
 
     @Override
     public void onFail(String message) {
+        if (resultFound) return;
         saved(this).edit().putString("error", message).apply();
         finish(message);
     }
@@ -188,7 +219,9 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     /** Android limits how long this kind of service may run. */
     public void onTimeout(int startId) {
-        if (engine != null) engine.fail("جستجو بیش از حد طول کشید.");
+        if (resultFound) return;
+        SearchEngine current = engine;
+        if (current != null) current.fail("جستجو بیش از حد طول کشید.");
     }
 
     @Override
