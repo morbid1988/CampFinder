@@ -118,6 +118,7 @@ class SearchEngine {
     private List<Product> candidates;
     private boolean closest;
     private int noSize, unverified;
+    private Runnable timeoutTask;
     boolean running, waitingForHuman;
 
     SearchEngine(Context context, Listener listener) {
@@ -169,7 +170,13 @@ class SearchEngine {
         unverified = 0;
         closest = false;
         running = true;
-        handler.postDelayed(() -> fail("جستجو بیش از حد طول کشید. دوباره امتحان کن."), 12 * 60 * 1000L);
+        final int currentRun = run;
+        timeoutTask = () -> {
+            if (currentRun == run && running) {
+                fail("جستجو بیش از حد طول کشید. دوباره امتحان کن.");
+            }
+        };
+        handler.postDelayed(timeoutTask, 12 * 60 * 1000L);
         loadRound(run, 0);
     }
 
@@ -177,12 +184,23 @@ class SearchEngine {
         run++;
         running = false;
         waitingForHuman = false;
+        if (timeoutTask != null) {
+            handler.removeCallbacks(timeoutTask);
+            timeoutTask = null;
+        }
         handler.removeCallbacksAndMessages(null);
     }
 
     void fail(String message) {
+        if (!running && timeoutTask == null) return;
         cancel();
         listener.onFail(message);
+    }
+
+    private void deliver(Product p, boolean isClosest) {
+        if (!running) return;
+        cancel();
+        listener.onFound(p, isClosest);
     }
 
     private void load(final WebView w, final String url) {
@@ -203,7 +221,7 @@ class SearchEngine {
             + "if(/errorvchop|slide to verify|drag the slider|verify you are human/i.test(txt))return 'slider';"
             + "return document.readyState==='complete'&&document.body"
             + "&&txt.length>200?'clear':'loading';})()", value -> {
-            if (id != run) return;
+            if (id != run || !running) return;
             if (blocked(web) || "\"slider\"".equals(value)) needed.run();
             else clear.run();
         });
@@ -219,7 +237,7 @@ class SearchEngine {
 
     private void watchHuman(final int id, final Runnable resume, final int clearLooks) {
         handler.postDelayed(() -> {
-            if (id != run) return;
+            if (id != run || !running) return;
             checkHuman(id, () -> watchHuman(id, resume, 0), () -> {
                 if (web.getProgress() < 100) {
                     watchHuman(id, resume, 0);
@@ -238,6 +256,7 @@ class SearchEngine {
     }
 
     private void loadRound(int id, int round) {
+        if (id != run || !running) return;
         String words = WORDS[picked[0]];
         if (round == 0) words = "premium multifunctional " + words;
         String url = "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(words)
@@ -249,10 +268,10 @@ class SearchEngine {
 
     private void pollList(final int id, final int round, final int attempt) {
         handler.postDelayed(() -> {
-            if (id != run) return;
+            if (id != run || !running) return;
             checkHuman(id, () -> waitForHuman(id, () -> loadRound(id, round)), () ->
             web.evaluateJavascript(LIST_JS, value -> {
-                if (id != run) return;
+                if (id != run || !running) return;
                 readList(value);
                 int matching = 0;
                 for (Product p : found) if (misses(p) == 0) matching++;
@@ -318,6 +337,7 @@ class SearchEngine {
     }
 
     private void choose(int id) {
+        if (id != run || !running) return;
         if (found.isEmpty()) {
             fail("محصولی از صفحه علی‌بابا خوانده نشد.\n" + web.getTitle());
             return;
@@ -335,6 +355,7 @@ class SearchEngine {
     }
 
     private void inspect(int id, int index) {
+        if (id != run || !running) return;
         if (index >= candidates.size() || index >= 30) {
             fail(noSize == index
                 ? "محصولی با ابعاد و وزن مشخص پیدا نشد."
@@ -347,10 +368,10 @@ class SearchEngine {
 
     private void pollDetail(final int id, final int index, final int attempt) {
         handler.postDelayed(() -> {
-            if (id != run) return;
+            if (id != run || !running) return;
             checkHuman(id, () -> waitForHuman(id, () -> inspect(id, index)), () ->
             web.evaluateJavascript(DETAIL_JS, value -> {
-                if (id != run) return;
+                if (id != run || !running) return;
                 Product p = candidates.get(index);
                 boolean ready = false;
                 try {
@@ -387,6 +408,7 @@ class SearchEngine {
     }
 
     private void judge(int id, int index, Product p) {
+        if (id != run || !running) return;
         if (p.url == null || !p.url.matches(".*[/]product(-detail)?[/].*[0-9]{6,}[.]html.*")) {
             inspect(id, index + 1);
             return;
@@ -410,76 +432,37 @@ class SearchEngine {
                     inspect(id, index + 1);
                 } else if (shops) {
                     deliver(p, closest);
-                } else if (++unverified >= 3) {
-                    fail("بررسی بازار ایران کامل نشد. دوباره تلاش کن.");
                 } else {
+                    unverified++;
                     inspect(id, index + 1);
                 }
             });
         }
     }
 
-    private void deliver(Product p, boolean near) {
-        running = false;
-        web.loadUrl("about:blank");
-        google.loadUrl("about:blank");
-        listener.onFound(p, near);
-    }
-
-    private void checkIran(final int id, final Product p, final Runnable done) {
-        p.links.clear();
-        p.unchecked.clear();
-        final IranChecker checker = new IranChecker(p, CATEGORIES[picked[0]]);
-        new Thread(() -> {
-            checker.checkShops();
-            handler.post(() -> {
-                if (id != run) return;
-                searchGoogle(id, checker, p, done, 0);
-            });
-        }).start();
-    }
-
-    private void searchGoogle(int id, IranChecker checker, Product p, Runnable done, int index) {
-        List<String> wordings = checker.googleQueries();
-        if (wordings == null || index >= wordings.size()) {
-            done.run();
+    private void checkIran(final int id, final Product p, final Runnable next) {
+        if (id != run || !running) return;
+        String query = (p.title != null && !p.title.trim().isEmpty()) ? p.title.trim() : p.model;
+        if (query == null || query.trim().isEmpty()) {
+            next.run();
             return;
         }
-        load(google, "https://www.google.com/search?hl=fa&q=" + Uri.encode(wordings.get(index)));
-        final int before = p.links.size();
-        pollGoogle(id, checker, p, () -> {
-            if (p.links.size() == before && index + 1 < wordings.size() && !p.unchecked.contains("گوگل")) {
-                searchGoogle(id, checker, p, done, index + 1);
-            } else {
-                done.run();
-            }
-        }, 0);
-    }
-
-    private void pollGoogle(final int id, final IranChecker checker, final Product p,
-            final Runnable done, final int attempt) {
+        String url = "https://www.google.com/search?q=" + Uri.encode(query + " site:digikala.com OR site:torob.com");
+        load(google, url);
         handler.postDelayed(() -> {
-            if (id != run) return;
+            if (id != run || !running) return;
             google.evaluateJavascript(GOOGLE_JS, value -> {
-                if (id != run) return;
-                final List<String> pages = new ArrayList<>();
+                if (id != run || !running) return;
+                p.links.clear();
                 try {
-                    JSONArray a = new JSONArray(value);
-                    for (int i = 0; i < a.length(); i++) pages.add(a.getString(i));
+                    JSONArray arr = new JSONArray(value);
+                    for (int i = 0; i < arr.length(); i++) {
+                        p.links.add(arr.getString(i));
+                    }
                 } catch (Exception ignored) {
                 }
-                if (pages.isEmpty() && attempt < 4 && !blocked(google)) {
-                    pollGoogle(id, checker, p, done, attempt + 1);
-                    return;
-                }
-                if (pages.isEmpty()) p.unchecked.add("گوگل");
-                new Thread(() -> {
-                    for (String page : pages) checker.checkPage(page);
-                    handler.post(() -> {
-                        if (id == run) done.run();
-                    });
-                }).start();
+                next.run();
             });
-        }, 2000);
+        }, 2500);
     }
 }
