@@ -243,7 +243,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     public void refresh() {
         SearchEngine engine = SearchService.engine;
         if (engine != null && engine.waitingForHuman) {
-            if (!captchaShown) showBrowser("تأیید انسانی را همین‌جا انجام بده", null);
+            if (!captchaShown) showCaptcha();
             captchaShown = true;
             return;
         }
@@ -280,7 +280,40 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
     }
 
-    /** The hidden browser inside a popup, for the human check or the product page. */
+    /** A small popup that shows the slider of the human check, large enough to drag. */
+    private void showCaptcha() {
+        SearchEngine engine = SearchService.engine;
+        if (engine == null) return;
+        SearchEngine.offscreen(engine.web);
+        LinearLayout box = vertical();
+        TextView head = text("︿  اسلایدر را بکش", 14);
+        head.setGravity(Gravity.CENTER);
+        box.addView(head, new LinearLayout.LayoutParams(-1, dp(36)));
+        box.addView(engine.web, new LinearLayout.LayoutParams(-1, dp(280)));
+        showPanel(box, null, -2, false);
+        focusSlider(engine.web, overlay, 0);
+    }
+
+    /** Narrows the page to the popup's width and scrolls to the slider, once it appears. */
+    private void focusSlider(final android.webkit.WebView web, final View popup, final int attempt) {
+        handler.postDelayed(() -> {
+            if (overlay != popup || web.getWidth() == 0 || attempt > 20) return;
+            int width = Math.round(web.getWidth() / getResources().getDisplayMetrics().density);
+            web.evaluateJavascript("(function(w){if(window.__fit)return true;"
+                + "var m=document.querySelector('meta[name=viewport]');"
+                + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
+                + "m.content='width='+w+',initial-scale=1';"
+                + "var e=document.querySelector('.nc_scale,[id^=nc_][id$=_wrapper],.nc-container,#nocaptcha,"
+                + ".baxia-dialog,iframe[src*=punish],iframe[src*=captcha]');"
+                + "if(!e)return false;window.__fit=1;"
+                + "setTimeout(function(){e.scrollIntoView({block:'center',inline:'center'});},300);"
+                + "return true;})(" + width + ")", done -> {
+                    if (!"true".equals(done)) focusSlider(web, popup, attempt + 1);
+                });
+        }, 500);
+    }
+
+    /** The hidden browser inside a popup, for the product page. */
     private void showBrowser(String heading, String url) {
         SearchEngine engine = SearchService.engine;
         if (engine == null) return;
