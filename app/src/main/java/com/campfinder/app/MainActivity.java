@@ -455,12 +455,16 @@ public class MainActivity extends Activity implements SearchService.Screen {
         box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
         box.addView(info("حداقل سفارش", p.moq > 0 ? p.moq + " عدد" : "نامشخص"));
         box.addView(info("سابقه تأمین‌کننده", p.years > 0 ? p.years + " سال" : "نامشخص"));
-        box.addView(info("سایز و وزن بسته‌بندی",
-            (p.pack.isEmpty() ? "تا " + p.side + " cm" : "\u200E" + p.pack) + " • " + p.weight + " kg"));
-        for (String line : p.specs.split("\n")) {
-            int cut = line.indexOf(": ");
-            if (cut > 0 && !line.substring(0, cut).matches("(?i).*(packag|gross|selling unit).*")) {
-                box.addView(info(line.substring(0, cut), line.substring(cut + 2)));
+        String sizeText = (p.pack != null && !p.pack.isEmpty() ? "\u200E" + p.pack
+            : (p.side > 0 ? "تا " + p.side + " cm" : "نامشخص"))
+            + (p.weight > 0 ? " • " + p.weight + " kg" : "");
+        box.addView(info("سایز و وزن بسته‌بندی", sizeText));
+        if (p.specs != null && !p.specs.isEmpty()) {
+            for (String line : p.specs.split("\n")) {
+                int cut = line.indexOf(": ");
+                if (cut > 0 && !line.substring(0, cut).matches("(?i).*(packag|gross|selling unit).*")) {
+                    box.addView(info(line.substring(0, cut), line.substring(cut + 2)));
+                }
             }
         }
         for (final String[] link : p.links) {
