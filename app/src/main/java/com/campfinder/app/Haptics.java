@@ -12,13 +12,23 @@ final class Haptics {
     private Haptics() {
     }
 
+    private static boolean supportsPrimitive(Vibrator v, int primitive) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || v == null) return false;
+        try {
+            boolean[] res = v.arePrimitivesSupported(primitive);
+            return res != null && res.length > 0 && res[0];
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** Crisp iOS-like light tick for buttons and minor steps. */
     static void tap(Context context) {
         if (context == null) return;
         Vibrator v = vibrator(context);
         if (v == null || !v.hasVibrator()) return;
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && v.arePrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)) {
+            if (supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_TICK)) {
                 VibrationEffect.Composition comp = VibrationEffect.startComposition();
                 comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.72f);
                 send(v, comp.compose());
@@ -40,7 +50,7 @@ final class Haptics {
         Vibrator v = vibrator(context);
         if (v == null || !v.hasVibrator()) return;
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && v.arePrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
+            if (supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
                 VibrationEffect.Composition comp = VibrationEffect.startComposition();
                 comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.55f);
                 send(v, comp.compose());
@@ -48,7 +58,9 @@ final class Haptics {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 long[] timings = {0, 14, 24, 12};
-                int[] amps = v.hasAmplitudeControl() ? new int[]{0, 75, 0, 45} : new int[]{0, 255, 0, 255};
+                int[] amps = v.hasAmplitudeControl()
+                    ? new int[]{0, 75, 0, 45}
+                    : new int[]{0, 255, 0, 255};
                 send(v, VibrationEffect.createWaveform(timings, amps, -1));
             } else {
                 v.vibrate(18);
@@ -63,9 +75,8 @@ final class Haptics {
         Vibrator v = vibrator(context);
         if (v == null || !v.hasVibrator()) return;
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                && v.arePrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
-                && v.arePrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
+            if (supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_CLICK)
+                && supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
                 VibrationEffect.Composition comp = VibrationEffect.startComposition();
                 comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.9f);
                 comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.45f, 35);
@@ -94,7 +105,6 @@ final class Haptics {
     }
 
     private static void send(Vibrator v, VibrationEffect effect) {
-        // Sent as media vibration so it still works when system touch feedback is off.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA));
         } else {
