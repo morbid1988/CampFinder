@@ -30,6 +30,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -407,6 +408,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         captchaHost = host;
 
         Haptics.soft(this);
+        host.setHapticFeedbackEnabled(true);
+        host.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
         host.animate().alpha(1f).setDuration(280).start();
         focusSlider(web, window, wait, host, 0);
     }
@@ -439,6 +442,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
             }
         }
         Haptics.strong(this);
+        root.setHapticFeedbackEnabled(true);
+        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         target.animate()
             .alpha(0f)
             .scaleX(1.18f)
@@ -955,6 +960,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
             panel.draw(new Canvas(shot));
             float x = panel.getLeft(), y = panel.getTop() + panel.getTranslationY();
             Haptics.strong(this);
+            panel.setHapticFeedbackEnabled(true);
+            panel.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             panel.setVisibility(View.INVISIBLE);
             VaporView.play(root, shot, x, y);
         } catch (Exception ignored) {
@@ -1048,10 +1055,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void bouncy(final View view) {
+        view.setHapticFeedbackEnabled(true);
         view.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 Haptics.tap(v.getContext());
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 v.animate().scaleX(0.96f).scaleY(0.9f).translationZ(-v.getElevation())
                     .setStartDelay(0).setDuration(80).start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -1096,7 +1105,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             setLayerType(LAYER_TYPE_SOFTWARE, null);
             clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
             borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(dp(1.5f));
+            borderPaint.setStrokeWidth(dp(2));
             borderPaint.setColor(0xE6FFFFFF);
         }
 
