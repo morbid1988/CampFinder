@@ -298,6 +298,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         }
         productLocked = false;
+        SearchService.saved(this).edit().remove("error").remove("result").apply();
         removeCaptchaHost();
         closeOverlay();
         captchaShown = false;
@@ -347,9 +348,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
             }
             return;
         }
-        SearchService.saved(this).edit().remove("result").apply();
+        SearchService.saved(this).edit().remove("result").remove("error").apply();
         productLocked = true;
-        SearchService.stop(this);
+        SearchService.stopAfterFound(this);
         setGlow(0);
         try {
             final JSONObject o = new JSONObject(json);
@@ -574,7 +575,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void rain(final Product p, final boolean closest) {
         productLocked = true;
-        SearchService.stop(this);
+        SearchService.stopAfterFound(this);
         setGlow(0);
         Haptics.strong(this);
         setMelted(true, false);
