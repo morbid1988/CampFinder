@@ -87,6 +87,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private boolean pouring;
     private View filters;
     private boolean melted;
+    private boolean productLocked;
     private MeltView melting;
 
     private final SensorEventListener tilt = new SensorEventListener() {
@@ -121,7 +122,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         SearchService.screen = null;
         releaseBrowser();
         removeCaptchaHost();
-        if (captchaShown) removeOverlay();
+        if (captchaShown && !productLocked) removeOverlay();
         SensorManager sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensors != null) sensors.unregisterListener(tilt);
         super.onPause();
@@ -155,6 +156,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        productLocked = false;
 
         if (SearchService.engine == null && !getIntent().getBooleanExtra("fromNotification", false)) {
             SearchService.saved(this).edit().clear().apply();
@@ -295,6 +297,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         }
+        productLocked = false;
         removeCaptchaHost();
         closeOverlay();
         captchaShown = false;
@@ -310,24 +313,27 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     public void refresh() {
         SearchEngine engine = SearchService.engine;
-        if (engine != null && engine.waitingForHuman) {
+        if (!productLocked && engine != null && engine.waitingForHuman) {
             if (!captchaShown) showCaptcha();
             captchaShown = true;
             return;
         }
         if (captchaShown) {
             captchaShown = false;
-            closeOverlay();
+            if (!productLocked) closeOverlay();
             if (captchaHost != null && !smokeAnimating) {
                 smokeOutCaptchaAndContinue();
                 return;
             }
         }
-        setGlow(engine != null && engine.running ? 1 : 0);
-        if (engine != null && engine.running) setMelted(true, false);
+        setGlow(!productLocked && engine != null && engine.running ? 1 : 0);
+        if (!productLocked && engine != null && engine.running) setMelted(true, false);
         String error = SearchService.saved(this).getString("error", null);
         if (error != null) {
             SearchService.saved(this).edit().remove("error").apply();
+            if (productLocked && overlay != null) {
+                return;
+            }
             LinearLayout box = vertical();
             box.addView(text(error, 16));
             showPanel(box, searchButton, -2);
@@ -335,12 +341,16 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         String json = SearchService.saved(this).getString("result", null);
         if (json == null) {
-            if (overlay == null && captchaHost == null && (engine == null || !engine.running)) {
+            if (!productLocked && overlay == null && captchaHost == null
+                    && (engine == null || !engine.running)) {
                 setMelted(false, true);
             }
             return;
         }
         SearchService.saved(this).edit().remove("result").apply();
+        productLocked = true;
+        SearchService.stop(this);
+        setGlow(0);
         try {
             final JSONObject o = new JSONObject(json);
             final Product p = Product.fromJson(o);
@@ -471,7 +481,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             return;
         }
         removeCaptchaHost();
-        closeOverlay();
+        if (!productLocked) closeOverlay();
     }
 
     private void focusSlider(final WebView web, final FrameLayout window, final View wait,
@@ -563,6 +573,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void rain(final Product p, final boolean closest) {
+        productLocked = true;
+        SearchService.stop(this);
+        setGlow(0);
         Haptics.strong(this);
         setMelted(true, false);
         pouring = true;
@@ -862,7 +875,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         overlay.setBackgroundColor(0x55000000);
         overlay.setElevation(dp(12));
         overlay.setOnClickListener(v -> {
-            if (!captchaShown) closeOverlay();
+            if (!captchaShown && !productLocked) closeOverlay();
         });
         final SwipeSheet panel = new SwipeSheet(this);
         panel.setClickable(true);
@@ -934,7 +947,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 .setInterpolator(new AccelerateInterpolator()).start();
         }
         SearchEngine running = SearchService.engine;
-        if (running == null || !running.running) setMelted(false, true);
+        if (!productLocked && (running == null || !running.running)) setMelted(false, true);
         old.animate().alpha(0).setDuration(280).withEndAction(() -> root.removeView(old)).start();
     }
 
@@ -982,7 +995,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     @Override
     public void onBackPressed() {
-        if (overlay != null || captchaHost != null) {
+        if (captchaHost != null) {
+            dismiss();
+        } else if (productLocked && overlay != null) {
+            moveTaskToBack(true);
+        } else if (overlay != null) {
             dismiss();
         } else if (melted && SearchService.engine != null && SearchService.engine.running) {
             SearchService.stop(this);
@@ -1248,6 +1265,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (productLocked) return false;
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 downX = e.getRawX();
                 downY = e.getRawY();
@@ -1266,6 +1284,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (productLocked) return false;
             if (speed == null) speed = VelocityTracker.obtain();
             MotionEvent raw = MotionEvent.obtain(e);
             raw.setLocation(e.getRawX(), e.getRawY());
