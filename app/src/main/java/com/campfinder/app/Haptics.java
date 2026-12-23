@@ -22,93 +22,115 @@ final class Haptics {
         }
     }
 
-    /** Crisp iOS-like light tick for buttons and minor steps. */
+    /** Crisp light tick for buttons and minor steps. */
     static void tap(Context context) {
         if (context == null) return;
         Vibrator v = vibrator(context);
-        if (v == null || !v.hasVibrator()) return;
+        if (v == null || !hasVibratorSafe(v)) return;
         try {
             if (supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_TICK)) {
                 VibrationEffect.Composition comp = VibrationEffect.startComposition();
-                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.72f);
-                send(v, comp.compose());
-                return;
+                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.85f);
+                if (send(v, comp.compose())) return;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                int amp = v.hasAmplitudeControl() ? 115 : VibrationEffect.DEFAULT_AMPLITUDE;
-                send(v, VibrationEffect.createOneShot(20, amp));
-            } else {
-                v.vibrate(20);
+                int amp = v.hasAmplitudeControl() ? 160 : VibrationEffect.DEFAULT_AMPLITUDE;
+                if (send(v, VibrationEffect.createOneShot(24, amp))) return;
             }
-        } catch (Exception ignored) {
+            v.vibrate(24);
+        } catch (Throwable ignored) {
         }
     }
 
-    /** Gentle double-tap feel for slider release or soft state shifts. */
+    /** Gentle double-tap feel for captcha open or soft state shifts. */
     static void soft(Context context) {
         if (context == null) return;
         Vibrator v = vibrator(context);
-        if (v == null || !v.hasVibrator()) return;
+        if (v == null || !hasVibratorSafe(v)) return;
         try {
             if (supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
                 VibrationEffect.Composition comp = VibrationEffect.startComposition();
-                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.55f);
-                send(v, comp.compose());
-                return;
+                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.75f);
+                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f, 28);
+                if (send(v, comp.compose())) return;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                long[] timings = {0, 14, 24, 12};
+                long[] timings = {0, 18, 26, 16};
                 int[] amps = v.hasAmplitudeControl()
-                    ? new int[]{0, 75, 0, 45}
+                    ? new int[]{0, 120, 0, 90}
                     : new int[]{0, 255, 0, 255};
-                send(v, VibrationEffect.createWaveform(timings, amps, -1));
-            } else {
-                v.vibrate(18);
+                if (send(v, VibrationEffect.createWaveform(timings, amps, -1))) return;
             }
-        } catch (Exception ignored) {
+            v.vibrate(26);
+        } catch (Throwable ignored) {
         }
     }
 
-    /** Smooth confirmation pulse (ramp up, brief peak, quick decay) instead of a harsh buzz. */
+    /** Smooth confirmation pulse for captcha finish, vaporize, or product rain. */
     static void strong(Context context) {
         if (context == null) return;
         Vibrator v = vibrator(context);
-        if (v == null || !v.hasVibrator()) return;
+        if (v == null || !hasVibratorSafe(v)) return;
         try {
             if (supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_CLICK)
                 && supportsPrimitive(v, VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
                 VibrationEffect.Composition comp = VibrationEffect.startComposition();
-                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.9f);
-                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.45f, 35);
-                send(v, comp.compose());
-                return;
+                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1.0f);
+                comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.7f, 35);
+                if (send(v, comp.compose())) return;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                long[] timings = {0, 18, 22, 28, 34};
+                long[] timings = {0, 24, 22, 32, 36};
                 int[] amps = v.hasAmplitudeControl()
-                    ? new int[]{0, 110, 210, 130, 50}
+                    ? new int[]{0, 150, 240, 170, 90}
                     : new int[]{0, 255, 0, 255, 0};
-                send(v, VibrationEffect.createWaveform(timings, amps, -1));
-            } else {
-                v.vibrate(65);
+                if (send(v, VibrationEffect.createWaveform(timings, amps, -1))) return;
             }
-        } catch (Exception ignored) {
+            v.vibrate(75);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean hasVibratorSafe(Vibrator v) {
+        try {
+            return v.hasVibrator();
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
     private static Vibrator vibrator(Context context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            VibratorManager manager = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-            return manager != null ? manager.getDefaultVibrator() : null;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager manager = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (manager != null) {
+                    Vibrator def = manager.getDefaultVibrator();
+                    if (def != null) return def;
+                }
+            }
+            return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        } catch (Throwable ignored) {
+            return null;
         }
-        return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
     }
 
-    private static void send(Vibrator v, VibrationEffect effect) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA));
-        } else {
-            v.vibrate(effect, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());
+    private static boolean send(Vibrator v, VibrationEffect effect) {
+        if (effect == null) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
+                return true;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(effect, new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build());
+                return true;
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 }
