@@ -294,37 +294,25 @@ public class MainActivity extends Activity implements SearchService.Screen {
         focusSlider(engine.web, overlay, 0);
     }
 
-    /** Narrows the page to the popup's width and scrolls to the slider, once it appears. */
+    /** Hides everything on the page except Alibaba's own slider and centres it in the popup. */
     private void focusSlider(final android.webkit.WebView web, final View popup, final int attempt) {
         handler.postDelayed(() -> {
-            if (overlay != popup || web.getWidth() == 0 || attempt > 20) return;
+            if (overlay != popup || web.getWidth() == 0 || attempt > 40) return;
             int width = Math.round(web.getWidth() / getResources().getDisplayMetrics().density);
             web.evaluateJavascript("(function(w){if(window.__fit)return true;"
                 + "var m=document.querySelector('meta[name=viewport]');"
                 + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
                 + "m.content='width='+w+',initial-scale=1';"
-                + "var e=document.querySelector('.nc_scale,[id^=nc_][id$=_wrapper],.nc-container,#nocaptcha,"
-                + ".baxia-dialog,iframe[src*=punish],iframe[src*=captcha]');"
-                + "if(!e)return false;window.__fit=1;"
-                + "setTimeout(function(){e.scrollIntoView({block:'center',inline:'center'});},300);"
-                + "return true;})(" + width + ")", done -> {
+                + "var e=(" + SearchEngine.FIND_SLIDER + ")();if(!e)return false;window.__fit=1;"
+                + "for(var n=e;n&&n!==document.body;n=n.parentElement){var p=n.parentElement;"
+                + "for(var i=0;i<p.children.length;i++){if(p.children[i]!==n)p.children[i].style.visibility='hidden';}"
+                + "n.style.transform='none';}"
+                + "var c=e.style;c.visibility='visible';c.position='fixed';c.left='50%';c.top='50%';"
+                + "c.transform='translate(-50%,-50%)';c.margin='0';c.maxWidth='100vw';c.zIndex='2147483647';"
+                + "window.scrollTo(0,0);return true;})(" + width + ")", done -> {
                     if (!"true".equals(done)) focusSlider(web, popup, attempt + 1);
                 });
         }, 500);
-    }
-
-    /** The hidden browser inside a popup, for the product page. */
-    private void showBrowser(String heading, String url) {
-        SearchEngine engine = SearchService.engine;
-        if (engine == null) return;
-        SearchEngine.offscreen(engine.web);
-        if (url != null) engine.web.loadUrl(url);
-        LinearLayout box = vertical();
-        TextView head = text("︿  " + heading, 14);
-        head.setGravity(Gravity.CENTER);
-        box.addView(head, new LinearLayout.LayoutParams(-1, dp(36)));
-        box.addView(engine.web, new LinearLayout.LayoutParams(-1, 0, 1));
-        showPanel(box, null, -1, false);
     }
 
     // ---------- result popup ----------
@@ -403,8 +391,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             box.addView(text("بررسی نشد (خطای اتصال یا مسدود بودن): "
                 + android.text.TextUtils.join("، ", p.unchecked), 13));
         }
-        box.addView(pill("مشاهده صفحه محصول", () -> showBrowser("صفحه محصول", p.url)));
-        box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
+        box.addView(pill("مشاهده صفحه محصول", () -> openProduct(p.url)));
         box.addView(pill("جستجوی تصویری Google Lens", () ->
             open("https://lens.google.com/uploadbyurl?url=" + Uri.encode(p.image))));
         final GlassLayout panel = showPanel(box, null, -1);

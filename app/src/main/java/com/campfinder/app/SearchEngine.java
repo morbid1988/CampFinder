@@ -61,6 +61,13 @@ class SearchEngine {
         + "if(/google|gstatic|youtube|digikala|torob|alibaba|instagram/.test(h)||seen[h]||!a.querySelector('h3'))return;"
         + "seen[h]=1;out.push(a.href);});return out.slice(0,6);})()";
 
+    /** JavaScript function that returns the visible slider of Alibaba's human check, or null. */
+    static final String FIND_SLIDER = "function(){var s=['.nc-container','#nocaptcha','[id^=nc_][id$=_wrapper]',"
+        + "'.nc_scale','iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog'];"
+        + "for(var i=0;i<s.length;i++){var l=document.querySelectorAll(s[i]);for(var j=0;j<l.length;j++){"
+        + "var r=l[j].getBoundingClientRect();if(r.width>40&&r.height>20&&getComputedStyle(l[j]).visibility!=='hidden')"
+        + "return l[j];}}return null;}";
+
     static final String[] WORDS = {
         "camping tent", "sleeping bag", "camping backpack", "camping stove", "camping cookware",
         "camping lantern", "hiking clothing", "camping multitool", "camping chair table",
@@ -157,22 +164,39 @@ class SearchEngine {
             || name.contains("captcha") || name.contains("verification");
     }
 
+    /** The check can be a whole page, or a slider that opens on top of the normal page. */
+    private void checkHuman(final int id, final Runnable needed, final Runnable clear) {
+        web.evaluateJavascript("!!(" + FIND_SLIDER + ")()", value -> {
+            if (id != run) return;
+            if (blocked(web) || "true".equals(value)) needed.run();
+            else clear.run();
+        });
+    }
+
     /** Waits while the person passes the human check, then continues where it stopped. */
     private void waitForHuman(final int id, final Runnable resume) {
         if (!waitingForHuman) {
             waitingForHuman = true;
             listener.onCaptcha();
         }
+        watchHuman(id, resume, 0);
+    }
+
+    /** Two clear looks in a row, so a page that is still reloading does not count as passed. */
+    private void watchHuman(final int id, final Runnable resume, final int clearLooks) {
         handler.postDelayed(() -> {
             if (id != run) return;
-            if (blocked(web)) {
-                waitForHuman(id, resume);
-            } else {
+            checkHuman(id, () -> watchHuman(id, resume, 0), () -> {
+                if (clearLooks < 1) {
+                    watchHuman(id, resume, clearLooks + 1);
+                    return;
+                }
                 waitingForHuman = false;
+                CookieManager.getInstance().flush();
                 listener.onCaptchaPassed();
                 resume.run();
-            }
-        }, 2000);
+            });
+        }, 1500);
     }
 
     private void loadRound(int id, int round) {
@@ -188,12 +212,9 @@ class SearchEngine {
     private void pollList(final int id, final int round, final int attempt) {
         handler.postDelayed(() -> {
             if (id != run) return;
+            checkHuman(id, () -> waitForHuman(id, () -> loadRound(id, round)), () ->
             web.evaluateJavascript(LIST_JS, value -> {
                 if (id != run) return;
-                if (blocked(web)) {
-                    waitForHuman(id, () -> loadRound(id, round));
-                    return;
-                }
                 readList(value);
                 int matching = 0;
                 for (Product p : found) if (misses(p) == 0) matching++;
@@ -204,7 +225,7 @@ class SearchEngine {
                 } else {
                     choose(id);
                 }
-            });
+            }));
         }, 1800);
     }
 
@@ -296,12 +317,9 @@ class SearchEngine {
     private void pollDetail(final int id, final int index, final int attempt) {
         handler.postDelayed(() -> {
             if (id != run) return;
+            checkHuman(id, () -> waitForHuman(id, () -> inspect(id, index)), () ->
             web.evaluateJavascript(DETAIL_JS, value -> {
                 if (id != run) return;
-                if (blocked(web)) {
-                    waitForHuman(id, () -> inspect(id, index));
-                    return;
-                }
                 Product p = candidates.get(index);
                 boolean ready = false;
                 try {
@@ -325,7 +343,7 @@ class SearchEngine {
                 } else {
                     judge(id, index, p);
                 }
-            });
+            }));
         }, 1800);
     }
 
