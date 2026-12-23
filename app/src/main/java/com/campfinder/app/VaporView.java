@@ -18,7 +18,7 @@ import android.view.animation.LinearInterpolator;
 
 import java.util.Random;
 
-/** Turns a picture of the popup into steam that rises, curls, spreads and fades. */
+/** Turns a picture of the popup or slider into steam that spreads, curls and fades in place. */
 class VaporView extends View {
     private final Bitmap shot;
     private final float left, top;
@@ -32,20 +32,42 @@ class VaporView extends View {
     private float time;
 
     static void play(ViewGroup root, Bitmap shot, float left, float top) {
+        play(root, shot, left, top, null);
+    }
+
+    static void play(ViewGroup root, Bitmap shot, float left, float top, Runnable onDone) {
+        if (root == null || shot == null || shot.getWidth() <= 0 || shot.getHeight() <= 0) {
+            if (onDone != null) onDone.run();
+            return;
+        }
         final VaporView v = new VaporView(root.getContext(), shot, left, top);
         v.setElevation(1000);
         root.addView(v, new ViewGroup.LayoutParams(-1, -1));
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 1.75f);
-        a.setDuration(1750);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1.55f);
+        a.setDuration(1250);
         a.setInterpolator(new LinearInterpolator());
         a.addUpdateListener(x -> {
             v.time = (Float) x.getAnimatedValue();
             v.invalidate();
         });
         a.addListener(new AnimatorListenerAdapter() {
+            private boolean finished;
+
+            private void finishOnce() {
+                if (finished) return;
+                finished = true;
+                if (v.getParent() != null) root.removeView(v);
+                if (onDone != null) onDone.run();
+            }
+
             @Override
             public void onAnimationEnd(Animator animation) {
-                root.removeView(v);
+                finishOnce();
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                finishOnce();
             }
         });
         a.start();
@@ -68,15 +90,13 @@ class VaporView extends View {
                 int i = y * cols + x;
                 color[i] = shot.getPixel(Math.min(shot.getWidth() - 1, x * cell + cell / 2),
                     Math.min(shot.getHeight() - 1, y * cell + cell / 2));
-                // The top leaves first; smooth waves make the edge ragged, not a straight line.
                 float wave = (float) (Math.sin(x * 0.31 + y * 0.07) + Math.sin(x * 0.13 - y * 0.23));
-                delay[i] = Math.max(0, 0.55f * y / rows + 0.07f * wave + 0.1f * random.nextFloat() + 0.1f);
+                delay[i] = Math.max(0f, 0.35f * y / Math.max(1, rows) + 0.06f * wave + 0.08f * random.nextFloat() + 0.05f);
                 seed[i] = random.nextFloat() * 6.283f;
             }
         }
-        // Eight soft white-to-clear sprites of rising brightness.
         for (int k = 0; k < puffs.length; k++) {
-            int tone = 185 + k * 10;
+            int tone = 192 + k * 8;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setShader(new RadialGradient(0, 0, 1, Color.argb(255, tone, tone, Math.min(255, tone + 8)),
                 Color.argb(0, tone, tone, tone), Shader.TileMode.CLAMP));
@@ -86,14 +106,13 @@ class VaporView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        // Leaves with the speed of the swipe, like a card thrown out of the recent apps.
-        float lift = -(time * 9 + time * time * 7) * cell;
+        float lift = -(time * 3.2f + time * time * 2.1f) * cell;
         for (int y = 0; y < rows; y++) {
             for (int x = 0; x < cols; x++) {
                 int i = y * cols + x;
                 if (Color.alpha(color[i]) < 20) continue;
                 float px = left + x * cell, py = top + y * cell + lift;
-                float age = (time - delay[i]) / 0.75f;
+                float age = (time - delay[i]) / 0.68f;
                 if (age <= 0) {
                     from.set(x * cell, y * cell, Math.min(shot.getWidth(), (x + 1) * cell),
                         Math.min(shot.getHeight(), (y + 1) * cell));
@@ -101,16 +120,17 @@ class VaporView extends View {
                     canvas.drawBitmap(shot, from, to, paint);
                 } else if (age < 1 && (x + y) % 2 == 0) {
                     float s = seed[i];
-                    float cx = px + (float) (Math.sin(age * 5 + s) + Math.sin(py * 0.012 + age * 3))
-                        * cell * 2.2f * age;
-                    float cy = py - age * age * cell * 22 - age * cell * 4;
-                    float radius = cell * (1f + age * 3.2f);
+                    float driftX = (float) Math.cos(s) * cell * 4.2f * age;
+                    float cx = px + driftX + (float) (Math.sin(age * 4.5f + s) + Math.sin(py * 0.012f + age * 2.5f))
+                        * cell * 2.6f * age;
+                    float cy = py - age * age * cell * 11f - age * cell * 3f;
+                    float radius = cell * (1.1f + age * 3.8f);
                     int brightness = (Color.red(color[i]) + Color.green(color[i]) + Color.blue(color[i])) / 3;
                     Paint p = puffs[brightness * (puffs.length - 1) / 255];
-                    p.setAlpha((int) (110 * (1 - age) * (1 - age) * Math.min(1, age * 8 + 0.4f)));
+                    p.setAlpha((int) (125 * (1 - age) * (1 - age) * Math.min(1, age * 8 + 0.4f)));
                     canvas.save();
                     canvas.translate(cx, cy);
-                    canvas.scale(radius, radius * 1.25f);
+                    canvas.scale(radius, radius * 1.3f);
                     canvas.drawCircle(0, 0, 1, p);
                     canvas.restore();
                 }
