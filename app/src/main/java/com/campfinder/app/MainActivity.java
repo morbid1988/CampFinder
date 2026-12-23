@@ -14,6 +14,8 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -62,6 +64,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private boolean captchaShown;
     private boolean smokeAnimating;
     private View captchaHost;
+    private SliderMaskView captchaMask;
     private WebView page;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -256,6 +259,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         dayNight.addUpdateListener(animation -> {
             nightLevel = (Float) animation.getAnimatedValue();
             nightBackground.setAlpha(nightLevel);
+            if (captchaMask != null) captchaMask.invalidate();
             redraw(root);
         });
         dayNight.start();
@@ -381,8 +385,16 @@ public class MainActivity extends Activity implements SearchService.Screen {
         web.setAlpha(0f);
         window.addView(web, new FrameLayout.LayoutParams(1280, 2400, Gravity.TOP | Gravity.LEFT));
 
+        SliderMaskView mask = new SliderMaskView(this);
+        mask.setClickable(false);
+        mask.setFocusable(false);
+        mask.setElevation(dp(14));
+        window.addView(mask, new FrameLayout.LayoutParams(-1, -1));
+        captchaMask = mask;
+
         TextView wait = text("در حال آماده‌سازی اسلایدر…", 13);
         wait.setGravity(Gravity.CENTER);
+        wait.setElevation(dp(16));
         window.addView(wait, new FrameLayout.LayoutParams(-1, -1));
 
         FrameLayout.LayoutParams hostLp = new FrameLayout.LayoutParams(-1, dp(76), Gravity.CENTER);
@@ -401,6 +413,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void removeCaptchaHost() {
         smokeAnimating = false;
+        captchaMask = null;
         if (captchaHost == null) return;
         View target = captchaHost;
         captchaHost = null;
@@ -416,6 +429,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         smokeAnimating = true;
         final View target = captchaHost;
         captchaHost = null;
+        captchaMask = null;
         if (target.getWidth() > 0 && target.getHeight() > 0) {
             try {
                 Bitmap shot = Bitmap.createBitmap(target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
@@ -481,11 +495,25 @@ public class MainActivity extends Activity implements SearchService.Screen {
                         float scale = Math.min((w * 0.96f) / sw, (h * 0.9f) / sh);
                         float cx = left + sw / 2f;
                         float cy = top + sh / 2f;
-                        place(web, scale, w / 2f - cx * scale, h / 2f - cy * scale);
+                        float tx = w / 2f - cx * scale;
+                        float ty = h / 2f - cy * scale;
+                        place(web, scale, tx, ty);
+                        if (captchaMask != null) {
+                            float sx = left * scale + tx;
+                            float sy = top * scale + ty;
+                            float holeW = Math.max(dp(180), sw * scale);
+                            float holeH = Math.max(dp(54), sh * scale);
+                            captchaMask.setHole(sx - dp(6), sy - dp(6), holeW + dp(12), holeH + dp(12), dp(16));
+                        }
                         wait.setVisibility(View.GONE);
                     } catch (Exception notYet) {
                         if (attempt > 10) {
-                            place(web, w / 1280f, 0, -dp(45));
+                            float tx = 0f;
+                            float ty = -dp(45);
+                            place(web, w / 1280f, tx, ty);
+                            if (captchaMask != null) {
+                                captchaMask.setHole(dp(10), (h - dp(56)) / 2f, w - dp(20), dp(56), dp(16));
+                            }
                             wait.setVisibility(View.GONE);
                         }
                     }
@@ -1052,6 +1080,80 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private class SliderMaskView extends View {
+        private final RectF hole = new RectF();
+        private float holeRadius;
+        private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix matrix = new Matrix();
+        private final int[] location = new int[2];
+
+        SliderMaskView(Context context) {
+            super(context);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+            clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(dp(1.5f));
+            borderPaint.setColor(0xE6FFFFFF);
+        }
+
+        void setHole(float left, float top, float width, float height, float radius) {
+            hole.set(left, top, left + width, top + height);
+            holeRadius = radius;
+            invalidate();
+        }
+
+        private void drawBitmapLayer(Canvas canvas, Bitmap bmp, int alpha, float rw, float rh) {
+            if (bmp == null || bmp.isRecycled() || alpha <= 0) return;
+            float scale = Math.max(rw / bmp.getWidth(), rh / bmp.getHeight());
+            matrix.reset();
+            matrix.setScale(scale, scale);
+            matrix.postTranslate(
+                (rw - bmp.getWidth() * scale) / 2f - location[0],
+                (rh - bmp.getHeight() * scale) / 2f - location[1]
+            );
+            BitmapShader shader = new BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            shader.setLocalMatrix(matrix);
+            bgPaint.reset();
+            bgPaint.setAntiAlias(true);
+            bgPaint.setFilterBitmap(true);
+            bgPaint.setShader(shader);
+            bgPaint.setAlpha(Math.min(255, Math.max(0, alpha)));
+            canvas.drawRect(0, 0, getWidth(), getHeight(), bgPaint);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            View top = getRootView();
+            float rw = Math.max(1f, top.getWidth());
+            float rh = Math.max(1f, top.getHeight());
+            getLocationOnScreen(location);
+
+            boolean hasDay = blurred != null && !blurred.isRecycled();
+            boolean hasNight = blurredNight != null && !blurredNight.isRecycled();
+
+            if (!hasDay && !hasNight) {
+                canvas.drawColor(nightLevel > 0.5f ? 0xFF0B1A24 : 0xFFE8EEF2);
+            } else {
+                if (hasDay) drawBitmapLayer(canvas, blurred, 255, rw, rh);
+                if (hasNight) {
+                    int nightAlpha = hasDay ? Math.round(255f * nightLevel) : 255;
+                    drawBitmapLayer(canvas, blurredNight, nightAlpha, rw, rh);
+                }
+            }
+
+            if (!hole.isEmpty()) {
+                canvas.drawRoundRect(hole, holeRadius, holeRadius, clearPaint);
+                canvas.drawRoundRect(hole, holeRadius, holeRadius, borderPaint);
+            }
+        }
     }
 
     private class GlassLayout extends LinearLayout {
