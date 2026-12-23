@@ -223,8 +223,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         hover.start();
     }
 
-    // ---------- day and night ----------
-
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
@@ -272,8 +270,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return Bitmap.createScaledBitmap(small, Math.max(1, photo.getWidth() / 2),
             Math.max(1, photo.getHeight() / 2), true);
     }
-
-    // ---------- search ----------
 
     private void startSearch() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
@@ -408,8 +404,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         view.setAlpha(1);
     }
 
-    // ---------- result popup ----------
-
     private boolean pouring;
     private View filters;
     private boolean melted;
@@ -449,16 +443,23 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final Bitmap image = productPhoto;
         final LinearLayout box = vertical();
         box.addView(gallery(p, image), new LinearLayout.LayoutParams(-1, dp(126)));
-        TextView name = text(p.title, 15);
+
+        String cleanTitle = (p.title == null || p.title.trim().isEmpty()
+            || p.title.trim().matches("(?i)^(products?|product list|categories|alibaba)$"))
+            ? "محصول انتخاب‌شده" : p.title.trim();
+        TextView name = text(cleanTitle, 15);
         name.setTextIsSelectable(true);
         box.addView(name);
+
         box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
         box.addView(info("حداقل سفارش", p.moq > 0 ? p.moq + " عدد" : "نامشخص"));
         box.addView(info("سابقه تأمین‌کننده", p.years > 0 ? p.years + " سال" : "نامشخص"));
+
         String sizeText = (p.pack != null && !p.pack.isEmpty() ? "\u200E" + p.pack
             : (p.side > 0 ? "تا " + p.side + " cm" : "نامشخص"))
             + (p.weight > 0 ? " • " + p.weight + " kg" : "");
         box.addView(info("سایز و وزن بسته‌بندی", sizeText));
+
         if (p.specs != null && !p.specs.isEmpty()) {
             for (String line : p.specs.split("\n")) {
                 int cut = line.indexOf(": ");
@@ -467,39 +468,66 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 }
             }
         }
-        for (final String[] link : p.links) {
-            box.addView(pill("موجود در " + link[0] + " :\n" + shortLink(link[1]), () -> open(link[1])));
-        }
+
         box.addView(pill("مشاهده صفحه محصول", () -> showPage(p, closest)));
+        box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
+
         final GlassLayout panel = showPanel(box, null, -2);
         FrameLayout.LayoutParams fitPanel = (FrameLayout.LayoutParams) panel.getLayoutParams();
         fitPanel.height = FrameLayout.LayoutParams.WRAP_CONTENT;
         fitPanel.setMargins(dp(20), dp(48), dp(20), dp(48));
         panel.setLayoutParams(fitPanel);
+
         LinearLayout.LayoutParams fit = (LinearLayout.LayoutParams) ((SwipeSheet) panel).scroll.getLayoutParams();
         fit.height = -2;
         fit.weight = 0;
         panel.requestLayout();
+
         if (!pouring) return;
         pouring = false;
-        box.setAlpha(0);
-        panel.setVisibility(View.INVISIBLE);
+
         final FrameLayout layer = overlay;
+        panel.setAlpha(0);
+        panel.setVisibility(View.INVISIBLE);
+
+        final int childCount = box.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            View child = box.getChildAt(i);
+            child.setAlpha(0f);
+            child.setTranslationY(-dp(260) - i * dp(28));
+        }
+
         panel.post(() -> {
             panel.animate().cancel();
-            panel.setScaleX(1);
-            panel.setScaleY(1);
-            final RainFillView water = new RainFillView(this,
-                new RectF(panel.getLeft(), panel.getTop(), panel.getRight(), panel.getBottom()));
+            panel.setScaleX(1f);
+            panel.setScaleY(1f);
+
+            RectF vessel = new RectF(panel.getLeft(), panel.getTop(), panel.getRight(), panel.getBottom());
+            final RainFillView water = new RainFillView(this, vessel);
             layer.addView(water, new FrameLayout.LayoutParams(-1, -1));
+
             water.start(() -> {
-                panel.setAlpha(0);
+                panel.setAlpha(1f);
                 panel.setVisibility(View.VISIBLE);
-                panel.animate().alpha(1).setDuration(350).start();
-                box.animate().alpha(1).setStartDelay(150).setDuration(450).start();
-                water.animate().alpha(0).setDuration(450).withEndAction(() -> layer.removeView(water)).start();
+                rainInPopupParts(box);
+                water.animate().alpha(0f).setDuration(420)
+                    .withEndAction(() -> layer.removeView(water)).start();
             });
         });
+    }
+
+    private void rainInPopupParts(LinearLayout box) {
+        int count = box.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = box.getChildAt(i);
+            child.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(i * 55L)
+                .setDuration(460L)
+                .setInterpolator(new OvershootInterpolator(1.05f))
+                .start();
+        }
     }
 
     private View gallery(Product p, Bitmap first) {
@@ -611,11 +639,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }, 400);
     }
 
-    private static String shortLink(String url) {
-        String s = Uri.decode(url).replaceFirst("^https?://(www\\.)?", "");
-        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
-    }
-
     private View info(String label, String value) {
         LinearLayout row = new LinearLayout(this);
         row.setBackground(glass(dp(16), 0xB3FFFFFF, 0x73FFFFFF));
@@ -627,8 +650,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         row.setLayoutParams(lp);
         return row;
     }
-
-    // ---------- liquid dropdowns and popups ----------
 
     private void addDropdown(LinearLayout parent, final int slot, String label, final String[] items) {
         parent.addView(text(label, 13));
@@ -793,8 +814,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         dismiss();
     }
 
-    // ---------- helpers ----------
-
     private void setGlow(float target) {
         if (glow != null) glow.cancel();
         glow = ValueAnimator.ofFloat(glowLevel, target);
@@ -829,10 +848,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void openProduct(String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        String clean = url.trim();
+        if (clean.startsWith("//")) clean = "https:" + clean;
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(ALIBABA_APP));
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(clean));
+            intent.setPackage(ALIBABA_APP);
+            startActivity(intent);
         } catch (ActivityNotFoundException e) {
-            open(url);
+            open(clean);
         }
     }
 
