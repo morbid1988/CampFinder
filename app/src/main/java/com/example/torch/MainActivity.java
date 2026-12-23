@@ -12,14 +12,20 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.SensorManager;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorEvent;
+import android.hardware.Sensor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.AccelerateInterpolator;
@@ -52,7 +58,8 @@ public class MainActivity extends Activity {
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
     private static final int INK = 0xFF0B1A24;
     private static final int ORANGE = 0xFFFF9A3D;
-    private static final String LIST_JS = "(function(){\nvar out=[],seen={};\nvar links=document.querySelectorAll('a[href*=\"/product-detail/\"]');\nfor(var i=0;i<links.length&&out.length<40;i++){\nvar a=links[i],url=a.href.split('?')[0];\nif(seen[url])continue;\nvar box=a,text='';\nfor(var d=0;d<8&&box;d++){\ntext=box.innerText||'';\nif(/[$]\\s*[0-9]/.test(text)&&/(min\\.?\\s*order|MOQ)/i.test(text))break;\nbox=box.parentElement;\n}\nif(!box||text.length>900)continue;\nseen[url]=1;\nvar img=box.querySelector('img');\nvar src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';\nif(src.indexOf('//')===0)src='https:'+src;\nout.push({url:url,text:text,img:src,title:((img&&img.alt)||a.title||a.innerText||'').trim()});\n}\nwindow.scrollBy(0,1200);\nreturn out;\n})()\n";
+    private static final String LIST_JS = "(function(){\nvar sel='a[href*=\"/product-detail/\"],a[href*=\"/product/\"]';\nvar out=[],seen={};\nvar links=document.querySelectorAll(sel);\nfunction one(el,url){var l=el.querySelectorAll(sel);for(var j=0;j<l.length;j++){if(l[j].href.split('?')[0]!==url)return false;}return true;}\nfor(var i=0;i<links.length&&out.length<40;i++){\nvar a=links[i],url=a.href.split('?')[0];\nif(seen[url])continue;\nvar box=a;\nwhile(box.parentElement&&box.parentElement!==document.body&&one(box.parentElement,url))box=box.parentElement;\nvar text=(box.innerText||'').slice(0,1500);\nif(!/[$€¥￥]\\s*[0-9]/.test(text))continue;\nseen[url]=1;\nvar img=box.querySelector('img');\nvar src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';\nif(src.indexOf('//')===0)src='https:'+src;\nout.push({url:url,text:text,img:src,title:((img&&img.alt)||a.title||a.innerText||'').trim()});\n}\nwindow.scrollBy(0,1200);\nreturn out;\n})()\n";
+    private static final String DIAG_JS = "(function(){\nvar t=(document.body&&document.body.innerText)||'';\nvar i=t.search(/[$€¥￥]\\s*[0-9]/);\nreturn {title:document.title,host:location.host+location.pathname.slice(0,30),links:document.querySelectorAll('a[href*=\"/product\"]').length,chars:t.length,sample:t.slice(Math.max(0,i-80),Math.max(0,i)+160)};\n})()\n";
     private static final String DETAIL_JS = "(function(){\nfunction meta(n){var m=document.querySelector('meta[property=\"'+n+'\"]');return m?m.content:'';}\nwindow.scrollBy(0,1500);\nvar t=(document.body&&document.body.innerText)||'';\nvar s=t.match(/package size[^0-9]{0,20}([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*cm/i);\nvar w=t.match(/gross weight[^0-9]{0,20}([0-9.]+)\\s*kg/i);\nreturn {side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,img:meta('og:image'),title:meta('og:title'),ready:t.length>1500};\n})()\n";
 
     private final String[] categories = {
@@ -71,7 +78,7 @@ public class MainActivity extends Activity {
     private final String[] markets = {
         "در بازار ایران وجود ندارد", "کمیاب است", "کارایی و قیمت کاملاً برتر"
     };
-    private final int[] picked = {0, 5, 0, 0};
+    private final int[] picked = {0, 5, 3, 0};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -84,6 +91,72 @@ public class MainActivity extends Activity {
     private ValueAnimator glow;
     private float glowLevel;
     private int run;
+    private TextView title;
+    private float floatX, floatY;
+    private boolean closest;
+
+    private final Runnable glowOff = new Runnable() {
+        @Override
+        public void run() {
+            setGlow(0);
+        }
+    };
+
+    /** The title slides a little against the movement of the phone, then settles back. */
+    private final SensorEventListener tilt = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            float limit = dp(26);
+            floatX = Math.max(-limit, Math.min(limit, floatX * 0.92f - event.values[1] * dp(5)));
+            floatY = Math.max(-limit, Math.min(limit, floatY * 0.92f - event.values[0] * dp(5)));
+            title.setTranslationX(floatX);
+            title.setTranslationY(floatY);
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        }
+    };
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        SensorManager sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        if (gyro != null) sensors.registerListener(tilt, gyro, SensorManager.SENSOR_DELAY_GAME);
+    }
+
+    @Override
+    protected void onPause() {
+        ((SensorManager) getSystemService(Context.SENSOR_SERVICE)).unregisterListener(tilt);
+        super.onPause();
+    }
+
+    /** Search button: a soft orange neon light under the text, not a painted button. */
+    private class NeonButton extends TextView {
+        private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        NeonButton(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (glowLevel > 0.01f) {
+                float x = getWidth() / 2f;
+                float y = getHeight() * 0.68f;
+                float radius = getWidth() * 0.3f;
+                int alpha = Math.round(230 * glowLevel) << 24;
+                light.setShader(new RadialGradient(x, y, radius,
+                    alpha | (ORANGE & 0xFFFFFF), ORANGE & 0xFFFFFF, Shader.TileMode.CLAMP));
+                canvas.save();
+                canvas.scale(1, 0.24f, x, y);
+                canvas.drawCircle(x, y, radius, light);
+                canvas.restore();
+            }
+            super.onDraw(canvas);
+        }
+    }
 
     private static class Product {
         String url, title, image;
@@ -115,6 +188,10 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/130.0 Safari/537.36");
+        web.getSettings().setUseWideViewPort(true);
+        web.getSettings().setLoadWithOverviewMode(true);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -134,11 +211,12 @@ public class MainActivity extends Activity {
         column.setPadding(dp(16), dp(30), dp(16), dp(20));
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
 
-        GlassLayout header = new GlassLayout(this);
-        TextView title = text("جستجوگر تجهیزات کمپینگ", 21);
+        title = text("جستجوگر تجهیزات کمپینگ", 23);
         title.setGravity(Gravity.CENTER);
-        header.addView(title);
-        column.addView(header);
+        title.setPadding(dp(8), dp(12), dp(8), dp(14));
+        title.setShadowLayer(dp(10), 0, dp(2), 0xFFFFFFFF);
+        column.addView(title);
+        column.setClipChildren(false);
 
         GlassLayout filters = new GlassLayout(this);
         String[] priceLabels = new String[prices.length];
@@ -155,7 +233,12 @@ public class MainActivity extends Activity {
         status.setGravity(Gravity.CENTER);
         column.addView(status, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        searchButton = text("جستجو", 21);
+        searchButton = new NeonButton(this);
+        searchButton.setText("جستجو");
+        searchButton.setTextSize(21);
+        searchButton.setTextColor(INK);
+        searchButton.setTypeface(searchButton.getTypeface(), android.graphics.Typeface.BOLD);
+        searchButton.setShadowLayer(dp(3), dp(1), dp(3), 0x70000000);
         searchButton.setGravity(Gravity.CENTER);
         searchGlass = glass(dp(30), 0xD9FFFFFF, 0x8CFFFFFF);
         searchButton.setBackground(searchGlass);
@@ -193,6 +276,9 @@ public class MainActivity extends Activity {
         final int id = ++run;
         closeOverlay();
         setGlow(1);
+        handler.removeCallbacks(glowOff);
+        handler.postDelayed(glowOff, 5000);
+        closest = false;
         loadRound(id, 0, new ArrayList<Product>(), new ArrayList<String>());
     }
 
@@ -206,6 +292,14 @@ public class MainActivity extends Activity {
         if (round == 2) url += "&page=2";
         web.loadUrl(url);
         pollList(id, round, 0, found, urls);
+    }
+
+    private int misses(Product p) {
+        int count = 0;
+        if (!(p.price > 0 && p.price <= prices[picked[1]])) count++;
+        if (!(p.moq > 0 && p.moq <= orders[picked[2]])) count++;
+        if (p.years >= 0 && p.years <= 3) count++;
+        return count;
     }
 
     private boolean matches(Product p) {
@@ -284,7 +378,7 @@ public class MainActivity extends Activity {
 
     private void chooseFrom(int id, List<Product> found) {
         if (found.isEmpty()) {
-            fail("صفحه خوانده نشد. شاید علی‌بابا تأیید انسانی می‌خواهد؛ آن را انجام بده، برگرد و دوباره جستجو کن.");
+            report(id);
             return;
         }
         List<Product> good = new ArrayList<Product>();
@@ -292,8 +386,13 @@ public class MainActivity extends Activity {
             if (matches(p)) good.add(p);
         }
         if (good.isEmpty()) {
-            fail("از " + found.size() + " محصول این صفحه، هیچ‌کدام شرط قیمت، حداقل سفارش و سابقه را نداشت.");
-            return;
+            closest = true;
+            Product best = null;
+            for (Product p : found) {
+                if (best == null || misses(p) < misses(best)
+                        || (misses(p) == misses(best) && p.score() > best.score())) best = p;
+            }
+            good.add(best);
         }
         Collections.sort(good, new Comparator<Product>() {
             @Override
@@ -302,6 +401,26 @@ public class MainActivity extends Activity {
             }
         });
         inspect(id, good, 0, null);
+    }
+
+    /** Says what the hidden browser actually saw, so a screenshot is enough to fix it. */
+    private void report(final int id) {
+        web.evaluateJavascript(DIAG_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                if (id != run) return;
+                String details = value;
+                try {
+                    JSONObject o = new JSONObject(value);
+                    details = "title: " + o.optString("title") + "\nurl: " + o.optString("host")
+                        + "\nlinks: " + o.optInt("links") + "  chars: " + o.optInt("chars")
+                        + "\n" + o.optString("sample");
+                } catch (Exception ignored) {
+                    // Show the raw answer.
+                }
+                fail("محصولی از صفحه خوانده نشد. از همین پنجره اسکرین‌شات بفرست.\n\n" + details);
+            }
+        });
     }
 
     /** Opens the best candidates one by one to check carton size and weight. */
@@ -345,7 +464,7 @@ public class MainActivity extends Activity {
                         boolean complete = ready && p.side > 0 && p.weight > 0;
                         if (!complete && attempt < 5) {
                             pollDetail(id, list, index, backup, attempt + 1);
-                        } else if (p.side >= 50 || p.weight >= 20) {
+                        } else if (!closest && (p.side >= 50 || p.weight >= 20)) {
                             inspect(id, list, index + 1, backup);
                         } else if (complete && p.side < 30 && p.weight < 5) {
                             found(id, p);
@@ -361,7 +480,6 @@ public class MainActivity extends Activity {
     }
 
     private void fail(String message) {
-        setGlow(0);
         status.setText("");
         LinearLayout box = vertical();
         box.addView(text(message, 16));
@@ -399,12 +517,6 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (id == run) setGlow(0);
-            }
-        }, 5000);
     }
 
     // ---------- result popup ----------
@@ -446,8 +558,9 @@ public class MainActivity extends Activity {
         TextView name = text(p.title, 15);
         name.setMaxLines(2);
         box.addView(name);
-        box.addView(info("قیمت هر عدد (خرید کم)", "$" + p.price));
-        box.addView(info("حداقل سفارش", p.moq + " عدد"));
+        if (closest) box.addView(text("نزدیک‌ترین مورد؛ همه شرط‌ها را ندارد", 14));
+        box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
+        box.addView(info("حداقل سفارش", p.moq > 0 ? p.moq + " عدد" : "نامشخص"));
         box.addView(info("سابقه تأمین‌کننده", p.years > 0 ? p.years + " سال" : "نامشخص"));
         box.addView(info("کارتن / وزن", (p.side > 0 ? "تا " + p.side + " cm" : "ابعاد نامشخص")
             + "  •  " + (p.weight > 0 ? p.weight + " kg" : "وزن نامشخص")));
@@ -676,31 +789,18 @@ public class MainActivity extends Activity {
 
     // ---------- helpers ----------
 
-    private void setGlow(final float target) {
+    private void setGlow(float target) {
         if (glow != null) glow.cancel();
         glow = ValueAnimator.ofFloat(glowLevel, target);
-        glow.setDuration(900);
+        glow.setDuration(700);
         glow.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {
                 glowLevel = (Float) animation.getAnimatedValue();
-                searchGlass.setColors(new int[] {
-                    mix(0xD9FFFFFF, 0xB3FFC27A, glowLevel),
-                    mix(0x8CFFFFFF, 0x99000000 | (ORANGE & 0xFFFFFF), glowLevel)
-                });
+                searchButton.invalidate();
             }
         });
         glow.start();
-    }
-
-    private static int mix(int a, int b, float t) {
-        int result = 0;
-        for (int shift = 0; shift < 32; shift += 8) {
-            int from = (a >>> shift) & 0xFF;
-            int to = (b >>> shift) & 0xFF;
-            result |= Math.round(from + (to - from) * t) << shift;
-        }
-        return result;
     }
 
     private void showBrowser(boolean show) {
@@ -793,9 +893,11 @@ public class MainActivity extends Activity {
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.95f).scaleY(0.92f).setStartDelay(0).setDuration(90).start();
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    v.animate().scaleX(0.96f).scaleY(0.9f).translationZ(-v.getElevation())
+                        .setStartDelay(0).setDuration(80).start();
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                    v.animate().scaleX(1).scaleY(1).setStartDelay(0).setDuration(300)
+                    v.animate().scaleX(1).scaleY(1).translationZ(0).setStartDelay(0).setDuration(300)
                         .setInterpolator(new OvershootInterpolator(3f)).start();
                 }
                 return false;
