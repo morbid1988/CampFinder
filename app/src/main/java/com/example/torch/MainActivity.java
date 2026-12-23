@@ -58,9 +58,9 @@ public class MainActivity extends Activity {
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
     private static final int INK = 0xFF0B1A24;
     private static final int ORANGE = 0xFFFF9A3D;
-    private static final String LIST_JS = "(function(){\nvar sel='a[href*=\"/product-detail/\"],a[href*=\"/product/\"]';\nvar out=[],seen={};\nvar links=document.querySelectorAll(sel);\nfunction one(el,url){var l=el.querySelectorAll(sel);for(var j=0;j<l.length;j++){if(l[j].href.split('?')[0]!==url)return false;}return true;}\nfor(var i=0;i<links.length&&out.length<40;i++){\nvar a=links[i],url=a.href.split('?')[0];\nif(seen[url])continue;\nvar box=a;\nwhile(box.parentElement&&box.parentElement!==document.body&&one(box.parentElement,url))box=box.parentElement;\nvar text=(box.innerText||'').slice(0,1500);\nif(!/[$€¥￥]\\s*[0-9]/.test(text))continue;\nseen[url]=1;\nvar img=box.querySelector('img');\nvar src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';\nif(src.indexOf('//')===0)src='https:'+src;\nout.push({url:url,text:text,img:src,title:((img&&img.alt)||a.title||a.innerText||'').trim()});\n}\nwindow.scrollBy(0,1200);\nreturn out;\n})()\n";
+    private static final String LIST_JS = "(function(){\nif(window.__old)return [];\nvar sel='a[href*=\"/product-detail/\"],a[href*=\"/product/\"]';\nvar out=[],seen={};\nvar links=document.querySelectorAll(sel);\nfunction one(el,url){var l=el.querySelectorAll(sel);for(var j=0;j<l.length;j++){if(l[j].href.split('?')[0]!==url)return false;}return true;}\nfor(var i=0;i<links.length&&out.length<40;i++){\nvar a=links[i],url=a.href.split('?')[0];\nif(seen[url])continue;\nvar box=a;\nwhile(box.parentElement&&box.parentElement!==document.body&&one(box.parentElement,url))box=box.parentElement;\nvar text=(box.innerText||'').slice(0,1500);\nif(!/[$€¥￥]\\s*[0-9]/.test(text))continue;\nseen[url]=1;\nvar img=box.querySelector('img');\nvar src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';\nif(src.indexOf('//')===0)src='https:'+src;\nout.push({url:url,text:text,img:src,title:((img&&img.alt)||a.title||a.innerText||'').trim()});\n}\nwindow.scrollBy(0,1200);\nreturn out;\n})()\n";
     private static final String DIAG_JS = "(function(){\nvar t=(document.body&&document.body.innerText)||'';\nvar i=t.search(/[$€¥￥]\\s*[0-9]/);\nreturn {title:document.title,host:location.host+location.pathname.slice(0,30),links:document.querySelectorAll('a[href*=\"/product\"]').length,chars:t.length,sample:t.slice(Math.max(0,i-80),Math.max(0,i)+160)};\n})()\n";
-    private static final String DETAIL_JS = "(function(){\nfunction meta(n){var m=document.querySelector('meta[property=\"'+n+'\"]');return m?m.content:'';}\nwindow.scrollBy(0,1500);\nvar t=(document.body&&document.body.innerText)||'';\nvar s=t.match(/package size[^0-9]{0,20}([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*cm/i);\nvar w=t.match(/gross weight[^0-9]{0,20}([0-9.]+)\\s*kg/i);\nreturn {side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,img:meta('og:image'),title:meta('og:title'),ready:t.length>1500};\n})()\n";
+    private static final String DETAIL_JS = "(function(){\nif(window.__old)return {side:-1,weight:-1,img:\"\",title:\"\",ready:false,gold:false};\nfunction meta(n){var m=document.querySelector('meta[property=\"'+n+'\"]');return m?m.content:'';}\nwindow.scrollBy(0,1500);\nvar t=(document.body&&document.body.innerText)||'';\nvar s=t.match(/package size[^0-9]{0,20}([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*cm/i);\nvar w=t.match(/gross weight[^0-9]{0,20}([0-9.]+)\\s*kg/i);\nreturn {side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,img:meta('og:image').replace(/^\\/\\//,'https://'),title:meta('og:title'),ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};\n})()\n";
 
     private final String[] categories = {
         "چادر و سرپناه", "کیسه خواب و زیرانداز", "کوله‌پشتی", "پخت‌وپز و اجاق",
@@ -161,6 +161,7 @@ public class MainActivity extends Activity {
         String url, title, image;
         double price = -1, side = -1, weight = -1, rating = -1;
         int moq = -1, years = -1;
+        boolean gold;
 
         double score() {
             return (years > 0 ? Math.min(years, 10) : 0) + (rating > 0 ? rating * 2 : 0) - price / 10;
@@ -191,6 +192,8 @@ public class MainActivity extends Activity {
             + "(KHTML, like Gecko) Chrome/130.0 Safari/537.36");
         web.getSettings().setUseWideViewPort(true);
         web.getSettings().setLoadWithOverviewMode(true);
+        android.webkit.CookieManager.getInstance().setCookie("https://www.alibaba.com",
+            "sc_g_cfg_f=sc_b_currency=USD&sc_b_locale=en_US&sc_b_site=US; domain=.alibaba.com; path=/");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -307,8 +310,24 @@ public class MainActivity extends Activity {
         String url = "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(words)
             + "&pricet=" + prices[picked[1]] + "&moqt=" + orders[picked[2]];
         if (round == 2) url += "&page=2";
-        web.loadUrl(url);
+        load(url);
         pollList(id, round, 0, found, urls);
+    }
+
+    private void load(final String url) {
+        web.evaluateJavascript("window.__old=1;", new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                web.loadUrl(url);
+            }
+        });
+    }
+
+    private boolean blocked() {
+        String url = String.valueOf(web.getUrl()).toLowerCase();
+        String name = String.valueOf(web.getTitle()).toLowerCase();
+        return url.contains("punish") || url.contains("captcha") || name.contains("captcha")
+            || name.contains("verification");
     }
 
     private int misses(Product p) {
@@ -336,6 +355,10 @@ public class MainActivity extends Activity {
                     @Override
                     public void onReceiveValue(String value) {
                         if (id != run) return;
+                        if (blocked()) {
+                            fail("علی‌بابا تأیید انسانی می‌خواهد. دکمه زیر را بزن، تأیید را انجام بده، برگرد و دوباره جستجو کن.");
+                            return;
+                        }
                         readList(value, found, urls);
                         int matching = 0;
                         for (Product p : found) {
@@ -367,17 +390,23 @@ public class MainActivity extends Activity {
                 p.url = url;
                 p.image = o.optString("img");
                 p.title = o.optString("title");
-                // Upper end of a price range = the price when buying only a few.
-                Matcher price = Pattern.compile("\\$\\s*([0-9.]+)(?:\\s*-\\s*\\$?\\s*([0-9.]+))?").matcher(text);
-                if (price.find()) p.price = parse(price.group(2) != null ? price.group(2) : price.group(1));
-                p.moq = (int) first(text, "(?i)(?:min\\.?\\s*order|MOQ)\\D{0,12}([0-9]+)");
-                p.years = (int) first(text, "(?i)([0-9]+)\\s*(?:yrs?|years?)\\b");
-                p.rating = first(text, "([0-5]\\.[0-9])\\s*(?:/\\s*5|\\()");
+                parseCard(text, p);
                 found.add(p);
             }
         } catch (Exception ignored) {
             // The page is not ready yet; the next poll tries again.
         }
+    }
+
+    private static void parseCard(String text, Product p) {
+        // Upper end of a price range = the price when buying only a few.
+        Matcher price = Pattern.compile("(?:US\\s*)?\\$\\s*([0-9]+(?:\\.[0-9]+)?)(?:\\s*[-~–]\\s*(?:US\\s*)?\\$?\\s*([0-9]+(?:\\.[0-9]+)?))?")
+            .matcher(text);
+        if (price.find()) p.price = parse(price.group(2) != null ? price.group(2) : price.group(1));
+        p.moq = (int) first(text, "(?i)(?:min(?:\\.|imum)?\\s*order(?:\\s*quantity)?|MOQ)\\s*[:：]?\\s*([0-9]+)");
+        if (p.moq < 0) p.moq = (int) first(text, "(?i)([0-9]+)\\s*(?:pieces?|sets?|units?|pairs?|bags?)\\s*\\(?(?:MOQ|min)");
+        p.years = (int) first(text, "(?i)([0-9]+)\\s*yrs?\\b");
+        p.rating = first(text, "([0-5]\\.[0-9])\\s*(?:/\\s*5|\\()");
     }
 
     private static double first(String text, String regex) {
@@ -451,7 +480,7 @@ public class MainActivity extends Activity {
             return;
         }
         status.setText("بررسی محصول " + (index + 1) + " (ابعاد و وزن)...");
-        web.loadUrl(list.get(index).url);
+        load(list.get(index).url);
         pollDetail(id, list, index, backup, 0);
     }
 
@@ -469,12 +498,15 @@ public class MainActivity extends Activity {
                         boolean ready = false;
                         try {
                             JSONObject o = new JSONObject(value);
-                            p.side = o.getDouble("side");
-                            p.weight = o.getDouble("weight");
-                            if (o.optString("img").startsWith("http")) p.image = o.getString("img");
-                            if (o.optString("title").length() > 0) p.title = o.getString("title");
-                            ready = o.getBoolean("ready") && web.getUrl() != null
-                                && web.getUrl().contains("/product-detail/");
+                            String id2 = productId(p.url);
+                            if (o.optString("href").contains(id2)) {
+                                p.side = o.getDouble("side");
+                                p.weight = o.getDouble("weight");
+                                p.gold = o.optBoolean("gold");
+                                if (o.optString("img").startsWith("http")) p.image = o.getString("img");
+                                if (o.optString("title").length() > 0) p.title = o.getString("title");
+                                ready = o.getBoolean("ready");
+                            }
                         } catch (Exception ignored) {
                             // Not loaded yet.
                         }
@@ -494,6 +526,11 @@ public class MainActivity extends Activity {
                 });
             }
         }, 1800);
+    }
+
+    private static String productId(String url) {
+        Matcher m = Pattern.compile("([0-9]{6,})\\.html").matcher(url);
+        return m.find() ? m.group(1) : url;
     }
 
     private void fail(String message) {
@@ -575,7 +612,20 @@ public class MainActivity extends Activity {
         TextView name = text(p.title, 15);
         name.setMaxLines(2);
         box.addView(name);
-        if (closest) box.addView(text("نزدیک‌ترین مورد؛ همه شرط‌ها را ندارد", 14));
+        StringBuilder problems = new StringBuilder();
+        if (!(p.price > 0 && p.price <= prices[picked[1]])) problems.append(" قیمت،");
+        if (!(p.moq > 0 && p.moq <= orders[picked[2]])) problems.append(" حداقل سفارش،");
+        if (p.years >= 0 && p.years <= 3) problems.append(" سابقه،");
+        if (p.side >= 50) problems.append(" ابعاد،");
+        if (p.weight >= 20) problems.append(" وزن،");
+        StringBuilder unknown = new StringBuilder();
+        if (p.years < 0) unknown.append(" سابقه،");
+        if (p.side < 0) unknown.append(" ابعاد،");
+        if (p.weight < 0) unknown.append(" وزن،");
+        if (!p.gold) unknown.append(" Gold Supplier،");
+        String verdict = problems.length() > 0 ? "رد شرط:" + problems + " (نزدیک‌ترین مورد)"
+            : unknown.length() > 0 ? "مشروط؛ خودت چک کن:" + unknown : "شرط‌های خوانده‌شده پاس شد؛ قبل از خرید در صفحه محصول تأیید کن";
+        box.addView(text(verdict, 14));
         box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
         box.addView(info("حداقل سفارش", p.moq > 0 ? p.moq + " عدد" : "نامشخص"));
         box.addView(info("سابقه تأمین‌کننده", p.years > 0 ? p.years + " سال" : "نامشخص"));
