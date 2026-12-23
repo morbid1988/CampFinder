@@ -78,6 +78,7 @@ class MeltView extends View {
     protected void onDetachedFromWindow() {
         detached = true;
         end = null;
+        cells.clear();
         super.onDetachedFromWindow();
     }
 
@@ -88,19 +89,22 @@ class MeltView extends View {
         float t = (System.nanoTime() - first) / 1e9f;
         for (Cell c : cells) {
             float raw = Math.max(0f, Math.min(1f, (t - c.delay) / FLIGHT));
-            float away = back ? (1f - raw) : raw;
             if (!back && raw == 0f) {
-                paint.setAlpha(255);
-                canvas.drawBitmap(c.shot, c.from, c.home, paint);
-                continue;
-            }
-            if (back && raw >= 1f) {
+                paint.setColorFilter(null);
                 paint.setAlpha(255);
                 canvas.drawBitmap(c.shot, c.from, c.home, paint);
                 continue;
             }
             if (!back && raw >= 1f) continue;
 
+            if (back && raw >= 1f) {
+                paint.setColorFilter(null);
+                paint.setAlpha(255);
+                canvas.drawBitmap(c.shot, c.from, c.home, paint);
+                continue;
+            }
+
+            float away = back ? (1f - raw) : raw;
             float fall = away * away;
             float targetY = back ? (-c.home.bottom - 20f * dp) : (getHeight() - c.home.top + 20f * dp);
             float x = c.home.centerX() + c.drift * away;
@@ -109,6 +113,7 @@ class MeltView extends View {
             float tall = r * (1f + 2.2f * away);
             oval.set(x - r * (1f - 0.45f * away), y - tall, x + r * (1f - 0.45f * away), y + r);
             float wet = Math.min(1f, away * 2.5f);
+            paint.setColorFilter(null);
             paint.setColor(Color.argb(
                 Math.round(Color.alpha(c.color) * (1f - wet) + 190f * wet),
                 Math.round(Color.red(c.color) * (1f - wet) + 190f * wet),
