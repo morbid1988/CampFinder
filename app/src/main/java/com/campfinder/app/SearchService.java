@@ -60,7 +60,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
             try {
                 if (current.web != null) {
                     current.web.stopLoading();
-                    current.web.loadUrl("about:blank");
+                    if (clearSaved) current.web.loadUrl("about:blank");
                 }
             } catch (Exception ignored) {
             }
