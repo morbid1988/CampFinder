@@ -13,13 +13,14 @@ import java.util.Random;
 
 /** Rain from above the screen that fills an invisible vessel shaped exactly like the popup. */
 class RainFillView extends View {
-    private static final float FILL_SECONDS = 3.2f;
+    private static final float FILL_SECONDS = 2.6f;
     private static final int DROPS = 110;
 
     private final RectF vessel;
     private final float dp;
     private final Random random = new Random();
     private final Paint water = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowLine = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path(), wave = new Path(), drop = new Path();
     private final float[] x = new float[DROPS], y = new float[DROPS], speed = new float[DROPS], size = new float[DROPS];
@@ -27,14 +28,23 @@ class RainFillView extends View {
     private int nextRipple;
     private long first, last;
     private Runnable full;
+    private boolean detached;
 
     RainFillView(Context context, RectF vessel) {
         super(context);
-        this.vessel = vessel;
+        this.vessel = (vessel != null && vessel.width() > 4 && vessel.height() > 4)
+            ? new RectF(vessel)
+            : new RectF(24 * context.getResources().getDisplayMetrics().density,
+                120 * context.getResources().getDisplayMetrics().density,
+                340 * context.getResources().getDisplayMetrics().density,
+                620 * context.getResources().getDisplayMetrics().density);
         dp = context.getResources().getDisplayMetrics().density;
-        clip.addRoundRect(vessel, 30 * dp, 30 * dp, Path.Direction.CW);
-        water.setShader(new LinearGradient(0, vessel.top, 0, vessel.bottom,
+        clip.addRoundRect(this.vessel, 30 * dp, 30 * dp, Path.Direction.CW);
+        water.setShader(new LinearGradient(0, this.vessel.top, 0, this.vessel.bottom,
             0xE6F4FAFF, 0xE6A9CFEA, Shader.TileMode.CLAMP));
+        glowLine.setStyle(Paint.Style.STROKE);
+        glowLine.setStrokeWidth(3f * dp);
+        glowLine.setColor(0x3878CCFF);
         line.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < DROPS; i++) {
             respawn(i);
@@ -46,7 +56,15 @@ class RainFillView extends View {
     void start(Runnable whenFull) {
         full = whenFull;
         first = last = 0;
+        detached = false;
         postInvalidateOnAnimation();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        detached = true;
+        full = null;
+        super.onDetachedFromWindow();
     }
 
     private void respawn(int i) {
@@ -60,17 +78,21 @@ class RainFillView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (detached) return;
         long now = System.nanoTime();
         if (first == 0) first = last = now;
         float t = (now - first) / 1e9f;
         float dt = Math.min(0.033f, (now - last) / 1e9f);
         last = now;
-        float p = Math.min(1, t / FILL_SECONDS);
-        float level = p * p * (3 - 2 * p);
+        float p = Math.min(1f, t / FILL_SECONDS);
+        float level = p * p * (3f - 2f * p);
         float surface = vessel.bottom - level * (vessel.height() + 14 * dp);
 
         canvas.save();
         canvas.clipPath(clip);
+        canvas.drawRoundRect(vessel.left + 2 * dp, vessel.top + 2 * dp,
+            vessel.right - 2 * dp, vessel.bottom - 2 * dp, 28 * dp, 28 * dp, glowLine);
+
         float amp = (9 * (1 - level) + 2) * dp;
         wave.reset();
         wave.moveTo(vessel.left, vessel.bottom);
@@ -124,11 +146,11 @@ class RainFillView extends View {
             line.setStyle(Paint.Style.STROKE);
         }
 
-        if (p >= 1 && full != null) {
+        if (p >= 1f && full != null) {
             Runnable done = full;
             full = null;
             done.run();
         }
-        if (getAlpha() > 0 && t < FILL_SECONDS + 1) postInvalidateOnAnimation();
+        if (!detached && getAlpha() > 0 && t < FILL_SECONDS + 1) postInvalidateOnAnimation();
     }
 }
