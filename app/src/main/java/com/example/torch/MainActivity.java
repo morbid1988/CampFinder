@@ -91,8 +91,9 @@ public class MainActivity extends Activity {
     private ValueAnimator glow;
     private float glowLevel;
     private int run;
-    private TextView title;
-    private float floatX, floatY;
+    private View title;
+    private float floatX, floatY, aimX, aimY;
+    private ValueAnimator hover;
     private boolean closest;
 
     private final Runnable glowOff = new Runnable() {
@@ -102,15 +103,13 @@ public class MainActivity extends Activity {
         }
     };
 
-    /** The title slides a little against the movement of the phone, then settles back. */
+    /** The phone only moves the target a little; the sphere follows it slowly, as if heavy. */
     private final SensorEventListener tilt = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
-            float limit = dp(26);
-            floatX = Math.max(-limit, Math.min(limit, floatX * 0.92f - event.values[1] * dp(5)));
-            floatY = Math.max(-limit, Math.min(limit, floatY * 0.92f - event.values[0] * dp(5)));
-            title.setTranslationX(floatX);
-            title.setTranslationY(floatY);
+            float limit = dp(9); // about 1.5 mm
+            aimX = Math.max(-limit, Math.min(limit, aimX * 0.97f - event.values[1] * dp(1)));
+            aimY = Math.max(-limit, Math.min(limit, aimY * 0.97f - event.values[0] * dp(1)));
         }
 
         @Override
@@ -211,10 +210,12 @@ public class MainActivity extends Activity {
         column.setPadding(dp(16), dp(30), dp(16), dp(20));
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
 
-        title = text("جستجوگر تجهیزات کمپینگ", 23);
-        title.setGravity(Gravity.CENTER);
-        title.setPadding(dp(8), dp(12), dp(8), dp(14));
-        title.setShadowLayer(dp(10), 0, dp(2), 0xFFFFFFFF);
+        ImageView orb = new ImageView(this);
+        orb.setImageResource(R.drawable.camp_orb);
+        title = orb;
+        LinearLayout.LayoutParams orbSize = new LinearLayout.LayoutParams(dp(170), dp(170));
+        orbSize.gravity = Gravity.CENTER_HORIZONTAL;
+        title.setLayoutParams(orbSize);
         column.addView(title);
         column.setClipChildren(false);
 
@@ -268,6 +269,22 @@ public class MainActivity extends Activity {
         root.addView(backToApp, bp);
 
         setContentView(root);
+
+        hover = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
+        hover.setDuration(7000);
+        hover.setRepeatCount(ValueAnimator.INFINITE);
+        hover.setInterpolator(new android.view.animation.LinearInterpolator());
+        hover.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                float phase = (Float) animation.getAnimatedValue();
+                floatX += (aimX - floatX) * 0.035f;
+                floatY += (aimY - floatY) * 0.035f;
+                title.setTranslationX(floatX);
+                title.setTranslationY(floatY + (float) Math.sin(phase) * dp(4));
+            }
+        });
+        hover.start();
     }
 
     // ---------- search ----------
@@ -830,6 +847,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         run++;
+        hover.cancel();
         handler.removeCallbacksAndMessages(null);
         web.destroy();
         super.onDestroy();
