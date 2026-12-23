@@ -11,12 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: |
-          mkdir -p app/src/main/res/drawable-nodpi
-          git mv app/src/main/res/drawble/drawable/forest_bg.jpg app/src/main/res/drawable-nodpi/forest_bg.jpg
+          git checkout 8985f11 -- app/src/main/res/drawable-nodpi app/src/main/res/mipmap-anydpi-v26
           git config user.name github-actions
           git config user.email github-actions@github.com
-          git commit -m "Move forest background to drawable-nodpi"
+          git commit -m "Restore forest background and icon"
           git push
           gh workflow run build.yml --ref main
         env:
