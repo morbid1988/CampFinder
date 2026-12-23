@@ -50,10 +50,12 @@ class RainFillView extends View {
     }
 
     private void respawn(int i) {
-        x[i] = vessel.left + 8 * dp + random.nextFloat() * Math.max(1f, vessel.width() - 16 * dp);
-        y[i] = -random.nextFloat() * 200 * dp - 20 * dp;
-        size[i] = (1.6f + random.nextFloat() * 3f) * dp;
-        speed[i] = (250 + random.nextFloat() * 250) * dp;
+        float left = Math.max(0f, vessel.left - 36 * dp);
+        float right = Math.min(getWidth() > 0 ? getWidth() : vessel.right + 36 * dp, vessel.right + 36 * dp);
+        x[i] = left + random.nextFloat() * Math.max(1f, right - left);
+        y[i] = -random.nextFloat() * 260 * dp - 40 * dp;
+        size[i] = (1.8f + random.nextFloat() * 3.2f) * dp;
+        speed[i] = (280 + random.nextFloat() * 280) * dp;
     }
 
     @Override
