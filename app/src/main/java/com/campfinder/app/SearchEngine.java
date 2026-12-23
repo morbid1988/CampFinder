@@ -457,7 +457,8 @@ class SearchEngine {
                 try {
                     JSONArray arr = new JSONArray(value);
                     for (int i = 0; i < arr.length(); i++) {
-                        p.links.add(arr.getString(i));
+                        String link = arr.optString(i, "");
+                        if (!link.isEmpty()) p.links.add(new String[] {"google", link});
                     }
                 } catch (Exception ignored) {
                 }
