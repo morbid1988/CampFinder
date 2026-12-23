@@ -35,8 +35,8 @@ class VaporView extends View {
         final VaporView v = new VaporView(root.getContext(), shot, left, top);
         v.setElevation(1000);
         root.addView(v, new ViewGroup.LayoutParams(-1, -1));
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 1.6f);
-        a.setDuration(1600);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1.75f);
+        a.setDuration(1750);
         a.setInterpolator(new LinearInterpolator());
         a.addUpdateListener(x -> {
             v.time = (Float) x.getAnimatedValue();
@@ -86,7 +86,8 @@ class VaporView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float lift = -time * time * cell * 7;
+        // Leaves with the speed of the swipe, like a card thrown out of the recent apps.
+        float lift = -(time * 9 + time * time * 7) * cell;
         for (int y = 0; y < rows; y++) {
             for (int x = 0; x < cols; x++) {
                 int i = y * cols + x;

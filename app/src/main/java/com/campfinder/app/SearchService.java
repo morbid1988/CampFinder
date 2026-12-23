@@ -15,7 +15,7 @@ import android.os.PowerManager;
 
 import org.json.JSONObject;
 
-/** Keeps the search alive while the app is minimised or removed from the recent apps. */
+/** Keeps the search alive while the app is minimised. Closing the app stops it. */
 public class SearchService extends Service implements SearchEngine.Listener {
     interface Screen {
         void refresh();
@@ -33,6 +33,25 @@ public class SearchService extends Service implements SearchEngine.Listener {
     static void start(Context c, int[] picked) {
         saved(c).edit().clear().apply();
         c.startForegroundService(new Intent(c, SearchService.class).putExtra("picked", picked));
+    }
+
+    /** Cancels the search and forgets its notifications and result. */
+    static void stop(Context c) {
+        if (engine != null) {
+            engine.cancel();
+            engine.web.loadUrl("about:blank");
+            engine = null;
+        }
+        saved(c).edit().clear().apply();
+        c.getSystemService(NotificationManager.class).cancel(2);
+        c.stopService(new Intent(c, SearchService.class));
+    }
+
+    /** The app was swiped away from the recent apps. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        stop(this);
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -70,7 +89,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
     }
 
     private Notification.Builder note(String channel, String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).putExtra("fromNotification", true),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, channel).setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Camp Finder").setContentText(text).setContentIntent(open)

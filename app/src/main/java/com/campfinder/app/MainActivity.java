@@ -137,6 +137,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
 
+        // A new launch never shows an old popup, unless it was opened from the result notification.
+        if (SearchService.engine == null && !getIntent().getBooleanExtra("fromNotification", false)) {
+            SearchService.saved(this).edit().clear().apply();
+        }
+
         Bitmap photo = BitmapFactory.decodeResource(getResources(), R.drawable.forest_bg);
         if (photo == null) {
             photo = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888);
@@ -168,6 +173,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         title.setLayoutParams(orbSize);
         column.addView(title);
         column.setClipChildren(false);
+        column.setClipToPadding(false);
+        root.setClipChildren(false);
 
         GlassLayout filters = new GlassLayout(this);
         final int[] prices = SearchEngine.PRICES;
@@ -280,20 +287,37 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
     }
 
-    /** A small popup that shows the slider of the human check, large enough to drag. */
+    /** The product popup in its "human check" state: only the arrow and Alibaba's slider. */
     private void showCaptcha() {
         SearchEngine engine = SearchService.engine;
         if (engine == null) return;
         // Close any old popup first: closing one takes the browser back out of the popup.
         removeOverlay();
         SearchEngine.offscreen(engine.web);
+        final android.webkit.WebView web = engine.web;
         LinearLayout box = vertical();
-        TextView head = text("︿  اسلایدر را بکش", 14);
-        head.setGravity(Gravity.CENTER);
-        box.addView(head, new LinearLayout.LayoutParams(-1, dp(36)));
-        box.addView(engine.web, new LinearLayout.LayoutParams(-1, dp(280)));
-        showPanel(box, null, -2, false);
-        focusSlider(engine.web, overlay, 0);
+        box.addView(web, new LinearLayout.LayoutParams(-1, dp(360)));
+        GlassLayout panel = showPanel(box, null, -2, false);
+        final View popup = overlay;
+        // The page was laid out off screen and can come up blank. Load it again at its real size.
+        panel.postDelayed(() -> {
+            if (overlay != popup) return;
+            web.reload();
+            focusSlider(web, popup, 0);
+        }, 600);
+    }
+
+    /** Closing the human check by hand stops that search, so it never comes back by itself. */
+    private void dismiss() {
+        SearchEngine engine = SearchService.engine;
+        if (captchaShown && engine != null && engine.waitingForHuman) {
+            captchaShown = false;
+            closeOverlay();
+            SearchService.stop(this);
+            setGlow(0);
+            return;
+        }
+        closeOverlay();
     }
 
     /** Hides everything on the page except Alibaba's own slider and centres it in the popup. */
@@ -386,7 +410,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         details.setTextIsSelectable(true);
         box.addView(details);
         for (final String[] link : p.links) {
-            box.addView(pill("موجود در " + link[0] + ": لینک یافت‌شده", () -> open(link[1])));
+            box.addView(pill("موجود در " + link[0] + " :\n" + shortLink(link[1]), () -> open(link[1])));
         }
         if (p.links.isEmpty() && p.unchecked.size() < 3) box.addView(text("در جاهای بررسی‌شده، معادل دقیق و موجود پیدا نشد", 14));
         if (!p.unchecked.isEmpty()) {
@@ -408,6 +432,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
                     .setInterpolator(new OvershootInterpolator(1.2f)).start();
             }
         });
+    }
+
+    private static String shortLink(String url) {
+        String s = Uri.decode(url).replaceFirst("^https?://(www\\.)?", "");
+        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
     }
 
     private View info(String label, String value) {
@@ -471,6 +500,27 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return showPanel(content, origin, height, true);
     }
 
+    /** The upward arrow, drawn so that it sits exactly in the middle. */
+    private View arrow() {
+        final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pen.setStyle(Paint.Style.STROKE);
+        pen.setStrokeWidth(dp(3));
+        pen.setStrokeCap(Paint.Cap.ROUND);
+        pen.setStrokeJoin(Paint.Join.ROUND);
+        pen.setColor(INK);
+        return new View(this) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float x = getWidth() / 2f, y = getHeight() / 2f;
+                android.graphics.Path path = new android.graphics.Path();
+                path.moveTo(x - dp(12), y + dp(4));
+                path.lineTo(x, y - dp(5));
+                path.lineTo(x + dp(12), y + dp(4));
+                canvas.drawPath(path, pen);
+            }
+        };
+    }
+
     private GlassLayout showPanel(View content, final View origin, int height, boolean scrolls) {
         removeOverlay();
         overlay = new FrameLayout(this);
@@ -480,18 +530,22 @@ public class MainActivity extends Activity implements SearchService.Screen {
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                closeOverlay();
+                // A stray tap must not cancel the human check; swipe up or Back does that.
+                if (!captchaShown) closeOverlay();
             }
         });
         final SwipeSheet panel = new SwipeSheet(this);
         panel.setClickable(true);
+        // The result popup and the human check carry the arrow; dropdowns do not.
+        if (height == -1 || !scrolls) panel.addView(arrow(), new LinearLayout.LayoutParams(-1, dp(32)));
         if (scrolls) {
             ScrollView scroll = new ScrollView(this);
             scroll.addView(content);
             panel.scroll = scroll;
-            panel.addView(scroll);
+            panel.addView(scroll, new LinearLayout.LayoutParams(-1, height == -1 ? 0 : -2,
+                height == -1 ? 1 : 0));
         } else {
-            panel.addView(content, new LinearLayout.LayoutParams(-1, -1));
+            panel.addView(content, new LinearLayout.LayoutParams(-1, -2));
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, height, Gravity.CENTER);
         lp.setMargins(dp(20), dp(36), dp(20), dp(36));
@@ -584,7 +638,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         Haptics.strong(this);
         panel.setVisibility(View.INVISIBLE);
         VaporView.play(root, shot, x, y);
-        closeOverlay();
+        dismiss();
     }
 
     // ---------- helpers ----------
@@ -606,7 +660,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     public void onBackPressed() {
         if (overlay != null) {
-            closeOverlay();
+            dismiss();
         } else {
             super.onBackPressed();
         }
@@ -616,6 +670,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     protected void onDestroy() {
         hover.cancel();
         handler.removeCallbacksAndMessages(null);
+        if (isFinishing()) SearchService.stop(this);
         super.onDestroy();
     }
 
@@ -773,7 +828,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 // With a web page inside, only the top strip swipes, so the page keeps its gestures.
                 int[] place = new int[2];
                 getLocationOnScreen(place);
-                boolean free = scroll != null ? !scroll.canScrollVertically(1) : downY - place[1] < dp(56);
+                // The arrow strip always swipes; the rest only when there is nothing left to scroll.
+                boolean free = downY - place[1] < dp(56)
+                    || (scroll != null && !scroll.canScrollVertically(1));
                 if (free && up > ViewConfiguration.get(getContext()).getScaledTouchSlop()
                         && up > Math.abs(e.getRawX() - downX)) dragging = true;
             }

@@ -2,11 +2,14 @@ package com.campfinder.app;
 
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.text.TextUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,20 +29,59 @@ class IranChecker {
         this.persianCategory = persianCategory;
     }
 
-    /** Most exact first: brand and model, model, full name, Persian category and model. */
+    /** Most exact first: codes, then the complete name, then name with its key specifications. */
     List<String> queries() {
-        List<String> q = new ArrayList<>();
+        LinkedHashSet<String> q = new LinkedHashSet<>();
+        String brand = realBrand();
         if (usableModel()) {
-            if (!p.brand.isEmpty()) q.add(p.brand + " " + p.model);
-            q.add(p.model);
-            q.add(persianCategory + " " + p.model);
+            add(q, brand + " " + p.model);
+            add(q, p.model);
+            add(q, persianCategory + " " + brand + " " + p.model);
         }
-        String[] words = p.title.replaceAll("[^\\p{L}\\p{N} .-]", " ").trim().split("\\s+");
-        StringBuilder full = new StringBuilder();
-        for (int i = 0; i < words.length && i < 10; i++) full.append(words[i]).append(' ');
-        q.add(full.toString().trim());
-        q.add((persianCategory + " " + p.brand).trim());
+        String full = clean(p.title);
+        add(q, full);
+        add(q, brand + " " + first(full, 12));
+        add(q, first(full, 8) + " " + keySpecs());
+        add(q, first(full, 5));
+        add(q, persianCategory + " " + brand + " " + keySpecs());
+        return new ArrayList<>(q);
+    }
+
+    List<String> googleQueries() {
+        List<String> q = new ArrayList<>();
+        if (usableModel()) q.add("\"" + p.model + "\" " + realBrand() + " خرید قیمت");
+        q.add(clean(p.title) + " خرید");
+        q.add((persianCategory + " " + realBrand() + " " + keySpecs()).trim() + " قیمت خرید");
         return q;
+    }
+
+    private static void add(LinkedHashSet<String> set, String query) {
+        String s = query.trim().replaceAll("\\s+", " ");
+        if (!s.isEmpty()) set.add(s);
+    }
+
+    private static String clean(String s) {
+        return s.replaceAll("[^\\p{L}\\p{N} .-]", " ").trim().replaceAll("\\s+", " ");
+    }
+
+    private static String first(String s, int count) {
+        String[] words = s.split(" ");
+        return TextUtils.join(" ", Arrays.copyOf(words, Math.min(count, words.length)));
+    }
+
+    /** Factory placeholders are not brands. */
+    private String realBrand() {
+        return p.brand.matches("(?i)\\s*(oem|odm|none|no|custom(ized)?|n/?a)\\s*") ? "" : p.brand.trim();
+    }
+
+    private String keySpecs() {
+        StringBuilder b = new StringBuilder();
+        for (String line : p.specs.split("\n")) {
+            if (line.matches("(Capacity|Material|Size|Color):.*")) {
+                b.append(clean(line.substring(line.indexOf(':') + 1))).append(' ');
+            }
+        }
+        return b.toString().trim();
     }
 
     private static String norm(String s) {
@@ -134,15 +176,23 @@ class IranChecker {
     }
 
     private boolean same(String title, String image) {
-        if (usableModel() && Pattern.compile("(?<![a-z0-9])" + loose(p.model) + "(?![a-z0-9])")
-                .matcher(title.toLowerCase()).find()) return true;
-        if (photo == null || !image.startsWith("http")) return false;
+        boolean code = usableModel() && Pattern.compile("(?<![a-z0-9])" + loose(p.model) + "(?![a-z0-9])")
+            .matcher(title.toLowerCase()).find();
+        // A model code alone can belong to another maker's product: ask for the brand or a similar photo.
+        if (code && !realBrand().isEmpty() && norm(title).contains(norm(realBrand()))
+                && norm(realBrand()).length() > 1) return true;
+        int different = photoDifference(image); // out of 256
+        return different <= (code ? 60 : 24);
+    }
+
+    private int photoDifference(String image) {
+        if (photo == null || !image.startsWith("http")) return 256;
         Bitmap other = Net.image(image);
-        if (other == null) return false;
+        if (other == null) return 256;
         long[] h = hash(other);
         int different = 0;
         for (int i = 0; i < h.length; i++) different += Long.bitCount(h[i] ^ photo[i]);
-        return different <= 24; // out of 256
+        return different;
     }
 
     /** "AB-123" also matches "AB 123" and "ab123". */

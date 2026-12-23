@@ -65,8 +65,10 @@ class SearchEngine {
     static final String FIND_SLIDER = "function(){var s=['.nc-container','#nocaptcha','[id^=nc_][id$=_wrapper]',"
         + "'.nc_scale','iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog'];"
         + "for(var i=0;i<s.length;i++){var l=document.querySelectorAll(s[i]);for(var j=0;j<l.length;j++){"
-        + "var r=l[j].getBoundingClientRect();if(r.width>40&&r.height>20&&getComputedStyle(l[j]).visibility!=='hidden')"
-        + "return l[j];}}return null;}";
+        + "var r=l[j].getBoundingClientRect(),ok=r.width>40&&r.height>20&&r.bottom>0&&r.right>0;"
+        + "for(var n=l[j];ok&&n&&n.nodeType===1;n=n.parentElement){var c=getComputedStyle(n);"
+        + "if(c.display==='none'||c.visibility==='hidden'||+c.opacity===0)ok=false;}"
+        + "if(ok)return l[j];}}return null;}";
 
     static final String[] WORDS = {
         "camping tent", "sleeping bag", "camping backpack", "camping stove", "camping cookware",
@@ -166,9 +168,11 @@ class SearchEngine {
 
     /** The check can be a whole page, or a slider that opens on top of the normal page. */
     private void checkHuman(final int id, final Runnable needed, final Runnable clear) {
-        web.evaluateJavascript("!!(" + FIND_SLIDER + ")()", value -> {
+        web.evaluateJavascript("(function(){if((" + FIND_SLIDER + ")())return 'slider';"
+            + "return document.readyState==='complete'&&document.body"
+            + "&&document.body.innerText.length>200?'clear':'loading';})()", value -> {
             if (id != run) return;
-            if (blocked(web) || "true".equals(value)) needed.run();
+            if (blocked(web) || "\"slider\"".equals(value)) needed.run();
             else clear.run();
         });
     }
@@ -187,7 +191,11 @@ class SearchEngine {
         handler.postDelayed(() -> {
             if (id != run) return;
             checkHuman(id, () -> watchHuman(id, resume, 0), () -> {
-                if (clearLooks < 1) {
+                if (web.getProgress() < 100) {
+                    watchHuman(id, resume, 0);
+                    return;
+                }
+                if (clearLooks < 2) {
                     watchHuman(id, resume, clearLooks + 1);
                     return;
                 }
@@ -391,11 +399,23 @@ class SearchEngine {
             checker.checkShops();
             handler.post(() -> {
                 if (id != run) return;
-                String code = !p.model.isEmpty() ? "\"" + p.model + "\" " + p.brand : p.title;
-                load(google, "https://www.google.com/search?hl=fa&q=" + Uri.encode(code + " خرید قیمت"));
-                pollGoogle(id, checker, p, done, 0);
+                searchGoogle(id, checker, p, done, 0);
             });
         }).start();
+    }
+
+    /** Tries exact wordings one after another until a shop page passes the check. */
+    private void searchGoogle(int id, IranChecker checker, Product p, Runnable done, int index) {
+        List<String> wordings = checker.googleQueries();
+        load(google, "https://www.google.com/search?hl=fa&q=" + Uri.encode(wordings.get(index)));
+        final int before = p.links.size();
+        pollGoogle(id, checker, p, () -> {
+            if (p.links.size() == before && index + 1 < wordings.size() && !p.unchecked.contains("گوگل")) {
+                searchGoogle(id, checker, p, done, index + 1);
+            } else {
+                done.run();
+            }
+        }, 0);
     }
 
     private void pollGoogle(final int id, final IranChecker checker, final Product p,
