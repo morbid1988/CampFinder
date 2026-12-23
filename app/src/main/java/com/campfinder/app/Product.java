@@ -13,6 +13,9 @@ class Product {
     int moq = -1, years = -1;
     boolean gold;
 
+    /** The pictures of the product page's swipe gallery. */
+    final List<String> images = new ArrayList<>();
+
     // Result of the Iran check. Each link is {site name, url}.
     final List<String[]> links = new ArrayList<>();
     final List<String> unchecked = new ArrayList<>();
@@ -38,7 +41,7 @@ class Product {
             .put("url", url).put("title", title).put("image", image).put("model", model)
             .put("brand", brand).put("specs", specs).put("price", price).put("side", side)
             .put("weight", weight).put("moq", moq).put("years", years).put("gold", gold)
-            .put("links", found).put("unchecked", new JSONArray(unchecked));
+            .put("images", new JSONArray(images)).put("links", found).put("unchecked", new JSONArray(unchecked));
     }
 
     static Product fromJson(JSONObject o) throws JSONException {
@@ -55,6 +58,8 @@ class Product {
         p.moq = o.getInt("moq");
         p.years = o.getInt("years");
         p.gold = o.getBoolean("gold");
+        JSONArray pictures = o.optJSONArray("images");
+        for (int i = 0; pictures != null && i < pictures.length(); i++) p.images.add(pictures.getString(i));
         JSONArray found = o.getJSONArray("links");
         for (int i = 0; i < found.length(); i++) {
             JSONArray l = found.getJSONArray(i);

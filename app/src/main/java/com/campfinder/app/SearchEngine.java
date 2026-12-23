@@ -51,7 +51,18 @@ class SearchEngine {
         + "var names=['Model Number','Brand Name','Material','Size','Color','Capacity','Weight','Type','Place of Origin'];"
         + "var specs=[];names.forEach(function(n){var v=attr(new RegExp('^'+n+':?$','i'));if(v)specs.push(n+': '+v);});"
         + "var h=document.querySelector('h1');"
-        + "return {side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,"
+        + "var imgs=[],got={};function add(u){if(!u)return;if(u.indexOf('//')===0)u='https:'+u;"
+        + "if(!/alicdn[.]com.*[/]kf[/]/.test(u))return;u=u.replace(/([.](jpe?g|png|webp))_.*$/i,'$1');"
+        + "if(!got[u]&&imgs.length<8){got[u]=1;imgs.push(u);}}"
+        + "add(meta('og:image'));"
+        + "var zone=/gallery|main-?image|image-?view|product-?image|media-?image|thumb|magnifier/i;"
+        + "document.querySelectorAll('img,[style*=background-image]').forEach(function(e){"
+        + "var inside=false;for(var n=e,i=0;n&&n.getAttribute&&i<6;n=n.parentElement,i++){"
+        + "if(zone.test([n.getAttribute('class'),n.id,n.getAttribute('data-testid'),n.getAttribute('data-module')].join(' '))){inside=true;break;}}"
+        + "if(!inside)return;"
+        + "if(e.tagName==='IMG')add(e.getAttribute('data-src')||e.currentSrc||e.src);"
+        + "else{var m=/url\\([\"']?([^\"')]+)/.exec(e.style.backgroundImage);if(m)add(m[1]);}});"
+        + "return {images:imgs,side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,"
         + "img:meta('og:image').replace(/^\\/\\//,'https://'),title:(h&&h.innerText.trim())||meta('og:title'),"
         + "model:attr(/^model (number|no\\.?):?$/i),brand:attr(/^brand( name)?:?$/i),specs:specs.join('\\n'),"
         + "ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};})()";
@@ -128,6 +139,9 @@ class SearchEngine {
         w.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY));
         w.layout(0, 0, 1280, 2400);
+        // The hidden search reads the desktop page; only a popup uses the phone page.
+        if (!Net.AGENT.equals(w.getSettings().getUserAgentString())) w.getSettings().setUserAgentString(Net.AGENT);
+        w.setAlpha(1);
     }
 
     void start(int[] choices) {
@@ -339,6 +353,11 @@ class SearchEngine {
                         p.model = o.optString("model");
                         p.brand = o.optString("brand");
                         p.specs = o.optString("specs");
+                        JSONArray pictures = o.optJSONArray("images");
+                        p.images.clear();
+                        for (int i = 0; pictures != null && i < pictures.length(); i++) {
+                            p.images.add(pictures.getString(i));
+                        }
                         if (o.optString("img").startsWith("http")) p.image = o.getString("img");
                         if (o.optString("title").length() > 0) p.title = o.getString("title");
                         ready = o.getBoolean("ready");

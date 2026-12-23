@@ -60,6 +60,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private final int[] picked = {0, 5, 3, 0};
     private Bitmap productPhoto;
     private boolean captchaShown;
+    /** The phone-sized product page inside the popup, while it is open. */
+    private WebView page;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -434,12 +436,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final Bitmap image = productPhoto;
         final int[] prices = SearchEngine.PRICES, orders = SearchEngine.ORDERS;
         final LinearLayout box = vertical();
-        if (image != null) {
-            ImageView photo = new ImageView(this);
-            photo.setImageBitmap(image);
-            photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            box.addView(photo, new LinearLayout.LayoutParams(-1, dp(220)));
-        }
+        box.addView(gallery(p, image), new LinearLayout.LayoutParams(-1, dp(132)));
         TextView name = text(p.title, 15);
         name.setTextIsSelectable(true);
         box.addView(name);
@@ -456,12 +453,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
         if (!p.gold) unknown.append(" Gold Supplier،");
         String verdict = closest && problems.length() > 0 ? "رد شرط:" + problems + " (نزدیک‌ترین مورد)"
             : unknown.length() > 0 ? "مشروط؛ خودت چک کن:" + unknown : "شرط‌های خوانده‌شده پاس شد؛ قبل از خرید در صفحه محصول تأیید کن";
-        box.addView(text(verdict, 14));
         box.addView(info("قیمت هر عدد (خرید کم)", p.price > 0 ? "$" + p.price : "نامشخص"));
         box.addView(info("حداقل سفارش", p.moq > 0 ? p.moq + " عدد" : "نامشخص"));
         box.addView(info("سابقه تأمین‌کننده", p.years > 0 ? p.years + " سال" : "نامشخص"));
         box.addView(info("کارتن / وزن", (p.side > 0 ? "تا " + p.side + " cm" : "ابعاد نامشخص")
             + "  •  " + (p.weight > 0 ? p.weight + " kg" : "وزن نامشخص")));
+        box.addView(text(verdict, 14));
         String code = "کد علی‌بابا: " + p.id()
             + (p.model.isEmpty() ? "" : "\nمدل: " + p.model)
             + (p.brand.isEmpty() ? "" : "\nبرند: " + p.brand)
@@ -477,7 +474,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             box.addView(text("بررسی نشد (خطای اتصال یا مسدود بودن): "
                 + android.text.TextUtils.join("، ", p.unchecked), 13));
         }
-        box.addView(pill("مشاهده صفحه محصول", () -> openProduct(p.url)));
+        box.addView(pill("مشاهده صفحه محصول", () -> showPage(p, closest)));
         box.addView(pill("جستجوی تصویری Google Lens", () ->
             open("https://lens.google.com/uploadbyurl?url=" + Uri.encode(p.image))));
         final GlassLayout panel = showPanel(box, null, -1);
@@ -492,6 +489,86 @@ public class MainActivity extends Activity implements SearchService.Screen {
                     .setInterpolator(new OvershootInterpolator(1.2f)).start();
             }
         });
+    }
+
+    /** The pictures of the product page's swipe gallery, small and side by side. */
+    private View gallery(Product p, Bitmap first) {
+        android.widget.HorizontalScrollView strip = new android.widget.HorizontalScrollView(this);
+        strip.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.setFillViewport(true);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        strip.addView(row);
+        if (p.images.isEmpty()) {
+            if (first != null) thumbnail(row).setImageBitmap(first);
+            return strip;
+        }
+        final ImageView[] views = new ImageView[p.images.size()];
+        for (int i = 0; i < views.length; i++) views[i] = thumbnail(row);
+        new Thread(() -> {
+            for (int i = 0; i < views.length; i++) {
+                final ImageView view = views[i];
+                final Bitmap picture = Net.image(p.images.get(i));
+                handler.post(() -> {
+                    if (picture != null) view.setImageBitmap(picture);
+                    else view.setVisibility(View.GONE);
+                });
+            }
+        }).start();
+        return strip;
+    }
+
+    private ImageView thumbnail(LinearLayout row) {
+        ImageView view = new ImageView(this);
+        view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        view.setBackground(glass(dp(16), 0xB3FFFFFF, 0x73FFFFFF));
+        view.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(124), dp(124));
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        row.addView(view, lp);
+        return view;
+    }
+
+    /** Alibaba's own product page in its phone layout, inside the same glass popup. */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private void showPage(final Product p, final boolean closest) {
+        removeOverlay();
+        final WebView web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setUserAgentString(Net.PHONE_AGENT);
+        web.getSettings().setUseWideViewPort(true);
+        web.getSettings().setLoadWithOverviewMode(true);
+        web.getSettings().setBuiltInZoomControls(true);
+        web.getSettings().setDisplayZoomControls(false);
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                // The phone page tries to jump into apps; stay inside the popup.
+                return !url.startsWith("https://") && !url.startsWith("http://");
+            }
+        });
+        LinearLayout box = vertical();
+        box.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        box.addView(pill("بازگشت به مشخصات", () -> showProduct(p, closest)));
+        box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
+        showPanel(box, null, -1, false);
+        box.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
+        page = web;
+        web.loadUrl(p.url);
+    }
+
+    private void releasePage() {
+        if (page == null) return;
+        final WebView old = page;
+        page = null;
+        old.stopLoading();
+        // Wait until the popup has finished closing.
+        handler.postDelayed(() -> {
+            if (old.getParent() != null) ((android.view.ViewGroup) old.getParent()).removeView(old);
+            old.destroy();
+        }, 400);
     }
 
     private static String shortLink(String url) {
@@ -666,6 +743,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final FrameLayout old = overlay;
         overlay = null;
         releaseBrowser();
+        releasePage();
         View panel = old.getChildAt(0);
         panel.animate().scaleX(0.1f).scaleY(0.05f).setStartDelay(0).setDuration(260)
             .setInterpolator(new AccelerateInterpolator()).start();
@@ -680,6 +758,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void removeOverlay() {
         if (overlay == null) return;
         releaseBrowser();
+        releasePage();
         root.removeView(overlay);
         overlay = null;
     }
