@@ -384,7 +384,10 @@ class SearchEngine {
     }
 
     private void judge(int id, int index, Product p) {
-        // محصولات بدون ابعاد یا وزن مشخص از جستجو کنار گذاشته می‌شوند.
+        if (p.url == null || !p.url.matches(".*[/]product(-detail)?[/].*[0-9]{6,}[.]html.*")) {
+            inspect(id, index + 1);
+            return;
+        }
         if (p.side <= 0 || p.weight <= 0) {
             noSize++;
             inspect(id, index + 1);
