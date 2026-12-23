@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -62,7 +63,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
-    private Bitmap blurred;
+    private Bitmap blurred, blurredNight;
+    private ImageView nightBackground;
+    /** 0 = day, 1 = night. The day picture stays opaque underneath; only the night one fades. */
+    private float nightLevel;
+    private ValueAnimator dayNight;
     private FrameLayout root, overlay;
     private LinearLayout column;
         private TextView searchButton;
@@ -142,15 +147,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
             SearchService.saved(this).edit().clear().apply();
         }
 
-        Bitmap photo = BitmapFactory.decodeResource(getResources(), R.drawable.forest_bg);
-        if (photo == null) {
-            photo = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888);
-            photo.eraseColor(0xFF1E3A32);
-        }
-        Bitmap small = Bitmap.createScaledBitmap(photo, Math.max(1, photo.getWidth() / 24),
-            Math.max(1, photo.getHeight() / 24), true);
-        blurred = Bitmap.createScaledBitmap(small, Math.max(1, photo.getWidth() / 2),
-            Math.max(1, photo.getHeight() / 2), true);
+        Bitmap photo = picture(R.drawable.forest_bg, 0xFF1E3A32);
+        Bitmap nightPhoto = picture(R.drawable.forest_bg_night, 0xFF07121A);
+        blurred = blur(photo);
+        blurredNight = blur(nightPhoto);
 
         root = new FrameLayout(this);
 
@@ -158,6 +158,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
         background.setImageBitmap(photo);
         background.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(background, new FrameLayout.LayoutParams(-1, -1));
+
+        nightBackground = new ImageView(this);
+        nightBackground.setImageBitmap(nightPhoto);
+        nightBackground.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(nightBackground, new FrameLayout.LayoutParams(-1, -1));
+        // On launch show the right picture at once, without a fade.
+        nightLevel = isDark(getResources().getConfiguration()) ? 1 : 0;
+        nightBackground.setAlpha(nightLevel);
 
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -226,6 +234,58 @@ public class MainActivity extends Activity implements SearchService.Screen {
             }
         });
         hover.start();
+    }
+
+    // ---------- day and night ----------
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        fadeTo(isDark(config) ? 1 : 0);
+    }
+
+    private static boolean isDark(Configuration config) {
+        return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Starts from the current level, so switching back halfway never jumps. */
+    private void fadeTo(float target) {
+        if (dayNight != null) dayNight.cancel();
+        if (nightLevel == target) return;
+        dayNight = ValueAnimator.ofFloat(nightLevel, target);
+        dayNight.setDuration(2500);
+        dayNight.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f));
+        dayNight.addUpdateListener(animation -> {
+            nightLevel = (Float) animation.getAnimatedValue();
+            nightBackground.setAlpha(nightLevel);
+            redraw(root);
+        });
+        dayNight.start();
+    }
+
+    /** The glass sheets paint their own blurred copy of the background, so they must follow. */
+    private void redraw(View view) {
+        if (view instanceof GlassLayout) view.invalidate();
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) redraw(group.getChildAt(i));
+        }
+    }
+
+    private Bitmap picture(int resource, int fallback) {
+        Bitmap photo = BitmapFactory.decodeResource(getResources(), resource);
+        if (photo == null) {
+            photo = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888);
+            photo.eraseColor(fallback);
+        }
+        return photo;
+    }
+
+    private static Bitmap blur(Bitmap photo) {
+        Bitmap small = Bitmap.createScaledBitmap(photo, Math.max(1, photo.getWidth() / 24),
+            Math.max(1, photo.getHeight() / 24), true);
+        return Bitmap.createScaledBitmap(small, Math.max(1, photo.getWidth() / 2),
+            Math.max(1, photo.getHeight() / 2), true);
     }
 
     // ---------- search ----------
@@ -669,6 +729,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     protected void onDestroy() {
         hover.cancel();
+        if (dayNight != null) dayNight.cancel();
         handler.removeCallbacksAndMessages(null);
         if (isFinishing()) SearchService.stop(this);
         super.onDestroy();
@@ -795,6 +856,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setColor(0xFF000000);
             paint.setShader(shader);
             canvas.drawRoundRect(bounds, radius, radius, paint);
+            if (nightLevel > 0) {
+                BitmapShader night = new BitmapShader(blurredNight, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                night.setLocalMatrix(matrix);
+                paint.setShader(night);
+                paint.setAlpha(Math.round(255 * nightLevel));
+                canvas.drawRoundRect(bounds, radius, radius, paint);
+                paint.setColor(0xFF000000);
+            }
             paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
                 new int[] {0xD9FFFFFF, 0x80FFFFFF, 0xA6E6F4FF}, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(bounds, radius, radius, paint);
