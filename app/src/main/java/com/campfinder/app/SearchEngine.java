@@ -34,6 +34,7 @@ class SearchEngine {
         + "var links=document.querySelectorAll(sel);"
         + "function one(el,url){var l=el.querySelectorAll(sel);for(var j=0;j<l.length;j++){if(l[j].href.split('?')[0]!==url)return false;}return true;}"
         + "for(var i=0;i<links.length&&out.length<40;i++){var a=links[i],url=a.href.split('?')[0];if(seen[url])continue;"
+        + "if(!/[/]product(-detail)?[/].*[0-9]{6,}[.]html$/.test(url))continue;"
         + "var box=a;while(box.parentElement&&box.parentElement!==document.body&&one(box.parentElement,url))box=box.parentElement;"
         + "var text=(box.innerText||'').slice(0,1500);if(!/[$€¥￥]\\s*[0-9]/.test(text))continue;seen[url]=1;"
         + "var img=box.querySelector('img');var src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';"
@@ -42,15 +43,24 @@ class SearchEngine {
         + "window.scrollBy(0,1200);return out;})()";
 
     private static final String DETAIL_JS = "(function(){if(window.__old)return null;"
-        + "function meta(n){var m=document.querySelector('meta[property=\"'+n+'\"]');return m?m.content:'';}"
+        + "function meta(n){var m=document.querySelector('meta[property=\"'+n+'\"],meta[name=\"'+n+'\"]');return m?m.content:'';}"
         + "window.scrollBy(0,1500);var t=(document.body&&document.body.innerText)||'';"
         + "var s=t.match(/package size[^0-9]{0,20}([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*cm/i);"
         + "var w=t.match(/gross weight[^0-9]{0,20}([0-9.]+)\\s*kg/i);"
         + "var lines=t.split(/[\\n\\t]+/).map(function(x){return x.trim();}).filter(Boolean);"
         + "function attr(re){for(var i=0;i<lines.length-1;i++){if(re.test(lines[i]))return lines[i+1].slice(0,60);}return '';}"
         + "var names=['Model Number','Brand Name','Material','Size','Color','Capacity','Weight','Type','Place of Origin'];"
-        + "var specs=[];names.forEach(function(n){var v=attr(new RegExp('^'+n+':?$','i'));if(v)specs.push(n+': '+v);});"
-        + "var h=document.querySelector('h1');"
+        + "var kv={},n=0;function put(a,b){if(!a||!b)return;var k=(a.textContent||'').trim().replace(/[:：]$/,''),"
+        + "v=(b.textContent||'').trim();if(k&&v&&k!==v&&k.length<40&&v.length<120&&!/[$€¥]/.test(k+v)&&!kv[k]&&n<30){kv[k]=v;n++;}}"
+        + "document.querySelectorAll('tr').forEach(function(r){var c=r.children;for(var i=0;i+1<c.length;i+=2)put(c[i],c[i+1]);});"
+        + "document.querySelectorAll('dt').forEach(function(d){put(d,d.nextElementSibling);});"
+        + "document.querySelectorAll('[class*=attribute i],[class*=property i],[class*=spec i]').forEach(function(z){"
+        + "z.querySelectorAll('*').forEach(function(e){var c=e.children;if(c.length===2&&!c[0].children.length)put(c[0],c[1]);});});"
+        + "names.forEach(function(m){var v=attr(new RegExp('^'+m+':?$','i'));if(v&&!kv[m])kv[m]=v;});"
+        + "var specs=Object.keys(kv).map(function(k){return k+': '+kv[k];});"
+        + "var h=document.querySelector('h1');var ti=(h&&(h.innerText||h.textContent)||'').trim();"
+        + "if(!ti||/^(products?|product list|categories|alibaba)$/i.test(ti))ti=meta('og:title')||document.title||'';"
+        + "ti=ti.replace(/\\s*[-|]\\s*Alibaba\\.com.*$/i,'').trim();"
         + "var imgs=[],got={};function add(u){if(!u)return;if(u.indexOf('//')===0)u='https:'+u;"
         + "if(!/alicdn[.]com.*[/]kf[/]/.test(u))return;u=u.replace(/([.](jpe?g|png|webp))_.*$/i,'$1');"
         + "if(!got[u]&&imgs.length<8){got[u]=1;imgs.push(u);}}"
@@ -62,9 +72,13 @@ class SearchEngine {
         + "if(!inside)return;"
         + "if(e.tagName==='IMG')add(e.getAttribute('data-src')||e.currentSrc||e.src);"
         + "else{var m=/url\\([\"']?([^\"')]+)/.exec(e.style.backgroundImage);if(m)add(m[1]);}});"
-        + "return {images:imgs,side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,"
-        + "img:meta('og:image').replace(/^\\/\\//,'https://'),title:(h&&h.innerText.trim())||meta('og:title'),"
-        + "model:attr(/^model (number|no\\.?):?$/i),brand:attr(/^brand( name)?:?$/i),specs:specs.join('\\n'),"
+        + "if(!s||!w){var all=t+'\\n'+specs.join('\\n')+'\\n'+((document.body&&document.body.textContent)||'');"
+        + "s=s||all.match(/package size[^0-9]{0,20}([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*[xX*×]\\s*([0-9.]+)\\s*cm/i);"
+        + "w=w||all.match(/gross weight[^0-9]{0,20}([0-9.]+)\\s*kg/i);}"
+        + "var ogImg=(meta('og:image')||'').replace(/^\\/\\//,'https://');"
+        + "return {pack:s?s[1]+' × '+s[2]+' × '+s[3]+' cm':'',images:imgs,side:s?Math.max(+s[1],+s[2],+s[3]):-1,weight:w?+w[1]:-1,"
+        + "img:ogImg,title:ti,model:kv['Model Number']||attr(/^model (number|no\\.?):?$/i),"
+        + "brand:kv['Brand Name']||attr(/^brand( name)?:?$/i),specs:specs.join('\\n'),"
         + "ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};})()";
 
     private static final String GOOGLE_JS = "(function(){if(window.__old)return null;var out=[],seen={};"
@@ -102,9 +116,8 @@ class SearchEngine {
     private final List<Product> found = new ArrayList<>();
     private final List<String> urls = new ArrayList<>();
     private List<Product> candidates;
-    private Product backup;
-    private int backupRank;
-    private boolean closest, backupClosest;
+    private boolean closest;
+    private int noSize, unverified;
     boolean running, waitingForHuman;
 
     SearchEngine(Context context, Listener listener) {
@@ -139,9 +152,12 @@ class SearchEngine {
         w.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY));
         w.layout(0, 0, 1280, 2400);
-        // The hidden search reads the desktop page; only a popup uses the phone page.
         if (!Net.AGENT.equals(w.getSettings().getUserAgentString())) w.getSettings().setUserAgentString(Net.AGENT);
         w.setAlpha(1);
+        w.setScaleX(1);
+        w.setScaleY(1);
+        w.setTranslationX(0);
+        w.setTranslationY(0);
     }
 
     void start(int[] choices) {
@@ -149,8 +165,8 @@ class SearchEngine {
         picked = choices.clone();
         found.clear();
         urls.clear();
-        backup = null;
-        backupRank = -1;
+        noSize = 0;
+        unverified = 0;
         closest = false;
         running = true;
         handler.postDelayed(() -> fail("جستجو بیش از حد طول کشید. دوباره امتحان کن."), 12 * 60 * 1000L);
@@ -180,7 +196,6 @@ class SearchEngine {
             || name.contains("captcha") || name.contains("verification");
     }
 
-    /** The check can be a whole page, or a slider that opens on top of the normal page. */
     private void checkHuman(final int id, final Runnable needed, final Runnable clear) {
         web.evaluateJavascript("(function(){if((" + FIND_SLIDER + ")())return 'slider';"
             + "return document.readyState==='complete'&&document.body"
@@ -191,7 +206,6 @@ class SearchEngine {
         });
     }
 
-    /** Waits while the person passes the human check, then continues where it stopped. */
     private void waitForHuman(final int id, final Runnable resume) {
         if (!waitingForHuman) {
             waitingForHuman = true;
@@ -200,7 +214,6 @@ class SearchEngine {
         watchHuman(id, resume, 0);
     }
 
-    /** Two clear looks in a row, so a page that is still reloading does not count as passed. */
     private void watchHuman(final int id, final Runnable resume, final int clearLooks) {
         handler.postDelayed(() -> {
             if (id != run) return;
@@ -267,12 +280,10 @@ class SearchEngine {
                 found.add(p);
             }
         } catch (Exception ignored) {
-            // The page is not ready yet; the next poll tries again.
         }
     }
 
     private static void parseCard(String text, Product p) {
-        // Upper end of a price range = the price when buying only a few.
         Matcher price = Pattern.compile("(?:US\\s*)?\\$\\s*([0-9]+(?:\\.[0-9]+)?)(?:\\s*[-~–]\\s*(?:US\\s*)?\\$?\\s*([0-9]+(?:\\.[0-9]+)?))?")
             .matcher(text);
         if (price.find()) p.price = parse(price.group(2) != null ? price.group(2) : price.group(1));
@@ -320,16 +331,11 @@ class SearchEngine {
         inspect(id, 0);
     }
 
-    /** Opens candidates one by one. Products with known package size and weight come first. */
     private void inspect(int id, int index) {
-        if (index >= candidates.size() || index >= 10) {
-            if (backup == null) {
-                fail("ابعاد یا وزن محصولات بررسی‌شده بیشتر از حد مجاز بود.");
-            } else if (backup.links.isEmpty() && backup.unchecked.isEmpty()) {
-                checkIran(id, backup, () -> deliver(backup, backupClosest));
-            } else {
-                deliver(backup, backupClosest);
-            }
+        if (index >= candidates.size() || index >= 30) {
+            fail(noSize == index
+                ? "محصولی با ابعاد و وزن مشخص پیدا نشد."
+                : "محصولی با همه شرط‌ها پیدا نشد. فیلترها را تغییر بده.");
             return;
         }
         load(web, candidates.get(index).url);
@@ -347,25 +353,28 @@ class SearchEngine {
                 try {
                     JSONObject o = new JSONObject(value);
                     if (o.optString("href").contains(p.id())) {
-                        p.side = o.getDouble("side");
-                        p.weight = o.getDouble("weight");
+                        p.side = o.optDouble("side", -1);
+                        p.weight = o.optDouble("weight", -1);
                         p.gold = o.optBoolean("gold");
                         p.model = o.optString("model");
                         p.brand = o.optString("brand");
                         p.specs = o.optString("specs");
+                        p.pack = o.optString("pack");
                         JSONArray pictures = o.optJSONArray("images");
                         p.images.clear();
                         for (int i = 0; pictures != null && i < pictures.length(); i++) {
                             p.images.add(pictures.getString(i));
                         }
                         if (o.optString("img").startsWith("http")) p.image = o.getString("img");
-                        if (o.optString("title").length() > 0) p.title = o.getString("title");
-                        ready = o.getBoolean("ready");
+                        String title = o.optString("title");
+                        if (!title.isEmpty() && !title.matches("(?i)^(products?|product list|categories)$")) {
+                            p.title = title;
+                        }
+                        ready = o.optBoolean("ready");
                     }
                 } catch (Exception ignored) {
-                    // Not loaded yet.
                 }
-                if ((!ready || p.known() < 2) && attempt < 5) {
+                if ((!ready || p.known() < 2 || p.specs.isEmpty()) && attempt < 9) {
                     pollDetail(id, index, attempt + 1);
                 } else {
                     judge(id, index, p);
@@ -375,31 +384,32 @@ class SearchEngine {
     }
 
     private void judge(int id, int index, Product p) {
-        if (!closest && (p.side >= 50 || p.weight >= 20)) {
+        // محصولات بدون ابعاد یا وزن مشخص از جستجو کنار گذاشته می‌شوند.
+        if (p.side <= 0 || p.weight <= 0) {
+            noSize++;
             inspect(id, index + 1);
-        } else if (p.known() == 2) {
-            // Size and weight are known: check Iran, then take it unless the market filter says no.
+        } else if (!closest && (p.side >= 50 || p.weight >= 20)) {
+            inspect(id, index + 1);
+        } else {
             checkIran(id, p, () -> {
-                boolean fits = picked[3] == 0 ? p.links.isEmpty()
-                    : picked[3] == 1 ? p.links.size() <= 2 : true;
-                if (fits) {
+                int marketChoice = picked != null && picked.length > 3 ? picked[3] : 0;
+                if (marketChoice == 2) {
                     deliver(p, closest);
+                    return;
+                }
+                boolean shops = !p.unchecked.contains("دیجی‌کالا") && !p.unchecked.contains("ترب");
+                if (marketChoice == 0 && !p.links.isEmpty()) {
+                    inspect(id, index + 1);
+                } else if (marketChoice == 1 && (p.links.isEmpty() || p.links.size() > 2)) {
+                    inspect(id, index + 1);
+                } else if (shops) {
+                    deliver(p, closest);
+                } else if (++unverified >= 3) {
+                    fail("بررسی بازار ایران کامل نشد. دوباره تلاش کن.");
                 } else {
-                    keep(p, 3);
                     inspect(id, index + 1);
                 }
             });
-        } else {
-            keep(p, p.known());
-            inspect(id, index + 1);
-        }
-    }
-
-    private void keep(Product p, int rank) {
-        if (rank > backupRank) {
-            backup = p;
-            backupRank = rank;
-            backupClosest = closest;
         }
     }
 
@@ -423,9 +433,12 @@ class SearchEngine {
         }).start();
     }
 
-    /** Tries exact wordings one after another until a shop page passes the check. */
     private void searchGoogle(int id, IranChecker checker, Product p, Runnable done, int index) {
         List<String> wordings = checker.googleQueries();
+        if (wordings == null || index >= wordings.size()) {
+            done.run();
+            return;
+        }
         load(google, "https://www.google.com/search?hl=fa&q=" + Uri.encode(wordings.get(index)));
         final int before = p.links.size();
         pollGoogle(id, checker, p, () -> {
@@ -448,7 +461,6 @@ class SearchEngine {
                     JSONArray a = new JSONArray(value);
                     for (int i = 0; i < a.length(); i++) pages.add(a.getString(i));
                 } catch (Exception ignored) {
-                    // Still loading.
                 }
                 if (pages.isEmpty() && attempt < 4 && !blocked(google)) {
                     pollGoogle(id, checker, p, done, attempt + 1);
