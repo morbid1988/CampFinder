@@ -31,18 +31,20 @@ class MeltView extends View {
     private final boolean back;
     private final float dp;
     private long first;
+    private boolean detached;
     private Runnable end;
 
     MeltView(Context context, View root, View[] views, boolean back) {
         super(context);
         this.back = back;
         dp = context.getResources().getDisplayMetrics().density;
+        if (root == null || views == null) return;
         Random random = new Random();
         int step = Math.max(8, Math.round(9 * dp));
         int[] base = new int[2], at = new int[2];
         root.getLocationInWindow(base);
         for (View view : views) {
-            if (view == null || view.getWidth() == 0 || view.getHeight() == 0) continue;
+            if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) continue;
             Bitmap shot = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
             view.draw(new Canvas(shot));
             view.getLocationInWindow(at);
@@ -55,7 +57,7 @@ class MeltView extends View {
                     if (Color.alpha(c.color) < 20) continue;
                     c.home = new RectF(c.from);
                     c.home.offset(at[0] - base[0], at[1] - base[1]);
-                    float row = 1 - (float) y / shot.getHeight();
+                    float row = 1f - (float) y / shot.getHeight();
                     c.delay = row * SPREAD * 0.7f + SPREAD * 0.3f
                         * (float) (0.5 + 0.3 * Math.sin(x / (23 * dp)) + 0.2 * random.nextDouble());
                     c.drift = (random.nextFloat() - 0.5f) * 24 * dp;
@@ -67,41 +69,57 @@ class MeltView extends View {
 
     void start(Runnable whenDone) {
         end = whenDone;
+        first = 0;
+        detached = false;
         postInvalidateOnAnimation();
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        detached = true;
+        end = null;
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
+        if (detached) return;
         if (first == 0) first = System.nanoTime();
         float t = (System.nanoTime() - first) / 1e9f;
         for (Cell c : cells) {
-            float away = (t - c.delay) / FLIGHT;
-            away = Math.max(0, Math.min(1, away));
-            if (back) away = 1 - away;
-            if (away == 0) {
+            float raw = Math.max(0f, Math.min(1f, (t - c.delay) / FLIGHT));
+            float away = back ? (1f - raw) : raw;
+            if (!back && raw == 0f) {
                 paint.setAlpha(255);
                 canvas.drawBitmap(c.shot, c.from, c.home, paint);
                 continue;
             }
-            if (away == 1) continue;
+            if (back && raw >= 1f) {
+                paint.setAlpha(255);
+                canvas.drawBitmap(c.shot, c.from, c.home, paint);
+                continue;
+            }
+            if (!back && raw >= 1f) continue;
+
             float fall = away * away;
-            float targetY = back ? -c.home.bottom - 20 * dp : getHeight() - c.home.top + 20 * dp;
+            float targetY = back ? (-c.home.bottom - 20f * dp) : (getHeight() - c.home.top + 20f * dp);
             float x = c.home.centerX() + c.drift * away;
             float y = c.home.centerY() + targetY * fall;
             float r = c.home.width() * 0.42f;
-            float tall = r * (1 + 2.2f * away);
-            oval.set(x - r * (1 - 0.45f * away), y - tall, x + r * (1 - 0.45f * away), y + r);
-            float wet = Math.min(1, away * 2.5f);
+            float tall = r * (1f + 2.2f * away);
+            oval.set(x - r * (1f - 0.45f * away), y - tall, x + r * (1f - 0.45f * away), y + r);
+            float wet = Math.min(1f, away * 2.5f);
             paint.setColor(Color.argb(
-                Math.round(Color.alpha(c.color) * (1 - wet) + 190 * wet),
-                Math.round(Color.red(c.color) * (1 - wet) + 190 * wet),
-                Math.round(Color.green(c.color) * (1 - wet) + 225 * wet),
-                Math.round(Color.blue(c.color) * (1 - wet) + 255 * wet)
+                Math.round(Color.alpha(c.color) * (1f - wet) + 190f * wet),
+                Math.round(Color.red(c.color) * (1f - wet) + 190f * wet),
+                Math.round(Color.green(c.color) * (1f - wet) + 225f * wet),
+                Math.round(Color.blue(c.color) * (1f - wet) + 255f * wet)
             ));
             canvas.drawOval(oval, paint);
         }
-        if (t < FLIGHT + SPREAD + 0.05f) postInvalidateOnAnimation();
-        else if (end != null) {
+        if (t < FLIGHT + SPREAD + 0.05f) {
+            postInvalidateOnAnimation();
+        } else if (end != null) {
             Runnable done = end;
             end = null;
             post(done);
