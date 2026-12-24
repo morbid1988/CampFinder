@@ -33,7 +33,7 @@ public class Product {
 
     public String id() {
         if (url == null || url.isEmpty()) return "";
-        String clean = url;
+        String clean = url.trim();
         int q = clean.indexOf('?');
         if (q >= 0) clean = clean.substring(0, q);
         Matcher m = ID_PATTERN.matcher(clean);
@@ -68,12 +68,19 @@ public class Product {
         return (Double.isNaN(value) || Double.isInfinite(value)) ? -1 : value;
     }
 
+    private static String normalizeUrl(String u) {
+        if (u == null) return "";
+        String clean = u.trim();
+        if (clean.startsWith("//")) clean = "https:" + clean;
+        return clean;
+    }
+
     public JSONObject toJson() {
         JSONObject o = new JSONObject();
         try {
-            o.put("url", safe(url));
+            o.put("url", normalizeUrl(url));
             o.put("title", safe(title));
-            o.put("image", safe(image));
+            o.put("image", normalizeUrl(image));
             o.put("pack", safe(pack));
             o.put("specs", safe(specs));
             o.put("model", safe(model));
@@ -88,7 +95,8 @@ public class Product {
 
             JSONArray imgs = new JSONArray();
             for (String img : images) {
-                if (img != null && !img.isEmpty()) imgs.put(img);
+                String norm = normalizeUrl(img);
+                if (!norm.isEmpty()) imgs.put(norm);
             }
             o.put("images", imgs);
 
@@ -97,14 +105,14 @@ public class Product {
                 if (pair == null || pair.length < 2) continue;
                 JSONArray item = new JSONArray();
                 item.put(safe(pair[0]));
-                item.put(safe(pair[1]));
+                item.put(normalizeUrl(pair[1]));
                 lnks.put(item);
             }
             o.put("links", lnks);
 
             JSONArray un = new JSONArray();
             for (String u : unchecked) {
-                if (u != null && !u.isEmpty()) un.put(u);
+                if (u != null && !u.trim().isEmpty()) un.put(u.trim());
             }
             o.put("unchecked", un);
         } catch (Exception ignored) {
@@ -113,19 +121,19 @@ public class Product {
     }
 
     private static String safe(String s) {
-        return s == null ? "" : s;
+        return s == null ? "" : s.trim();
     }
 
     public static Product fromJson(JSONObject o) {
         Product p = new Product();
         if (o == null) return p;
-        p.url = o.optString("url", "");
-        p.title = o.optString("title", "");
-        p.image = o.optString("image", "");
-        p.pack = o.optString("pack", "");
-        p.specs = o.optString("specs", "");
-        p.model = o.optString("model", "");
-        p.brand = o.optString("brand", "");
+        p.url = normalizeUrl(o.optString("url", ""));
+        p.title = safe(o.optString("title", ""));
+        p.image = normalizeUrl(o.optString("image", ""));
+        p.pack = safe(o.optString("pack", ""));
+        p.specs = safe(o.optString("specs", ""));
+        p.model = safe(o.optString("model", ""));
+        p.brand = safe(o.optString("brand", ""));
         p.price = cleanDouble(o.optDouble("price", -1));
         p.moq = o.optInt("moq", -1);
         p.years = o.optInt("years", -1);
@@ -137,7 +145,7 @@ public class Product {
         JSONArray imgs = o.optJSONArray("images");
         if (imgs != null) {
             for (int i = 0; i < imgs.length(); i++) {
-                String val = imgs.optString(i, "");
+                String val = normalizeUrl(imgs.optString(i, ""));
                 if (!val.isEmpty()) p.images.add(val);
             }
         }
@@ -147,7 +155,7 @@ public class Product {
             for (int i = 0; i < lnks.length(); i++) {
                 JSONArray item = lnks.optJSONArray(i);
                 if (item != null && item.length() >= 2) {
-                    p.links.add(new String[] {item.optString(0, ""), item.optString(1, "")});
+                    p.links.add(new String[] {safe(item.optString(0, "")), normalizeUrl(item.optString(1, ""))});
                 }
             }
         }
@@ -155,7 +163,7 @@ public class Product {
         JSONArray un = o.optJSONArray("unchecked");
         if (un != null) {
             for (int i = 0; i < un.length(); i++) {
-                String val = un.optString(i, "");
+                String val = safe(un.optString(i, ""));
                 if (!val.isEmpty()) p.unchecked.add(val);
             }
         }
