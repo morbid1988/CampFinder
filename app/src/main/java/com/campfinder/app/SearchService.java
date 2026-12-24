@@ -47,6 +47,11 @@ public class SearchService extends Service implements SearchEngine.Listener {
         stopInternal(c, true, true);
     }
 
+    /** Unlocks after the user dismisses the found product and clears saved search state. */
+    static void unlockAndStop(Context c) {
+        stop(c);
+    }
+
     /** Stops the background service and engine while keeping the found result in prefs if needed. */
     static void stopAfterFound(Context c) {
         stopInternal(c, true, false);
