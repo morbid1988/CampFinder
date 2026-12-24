@@ -40,6 +40,7 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.webkit.WebView;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
     private static final int INK = 0xFF0B1A24;
     private static final int NAVY_SUBTLE = 0xFF1A3A52;
-    private static final int SPEC_BLUE = 0xFF1565C0;
+    private static final int SPEC_BLUE = 0xFF0F4C81;
     private static final int ORANGE = 0xFFFF9A3D;
 
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
@@ -232,7 +233,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         searchButton.setTypeface(searchButton.getTypeface(), android.graphics.Typeface.BOLD);
         searchButton.setShadowLayer(dp(3), dp(1), dp(3), 0x70000000);
         searchButton.setGravity(Gravity.CENTER);
-        searchGlass = glass(dp(30), 0xD9FFFFFF, 0x8CFFFFFF);
+        searchGlass = glass(dp(30), 0x66FFFFFF, 0x33FFFFFF);
         searchButton.setBackground(searchGlass);
         searchButton.setElevation(dp(8));
         bouncy(searchButton);
@@ -304,7 +305,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
             Math.max(1, photo.getHeight() / 2), true);
     }
 
-    /** Unified haptic feedback for API 26+ / 31+ with fallback to View haptics. */
     private void vibrate(View target, int level) {
         if (target != null) {
             target.setHapticFeedbackEnabled(true);
@@ -363,20 +363,20 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         if (captchaShown) {
             captchaShown = false;
-            if (!productLocked) closeOverlay();
+            if (!productLocked) removeOverlay();
             if (captchaHost != null && !smokeAnimating) {
                 smokeOutCaptchaAndContinue();
                 return;
             }
         }
-        setGlow(!productLocked && engine != null && engine.running ? 1 : 0);
-        if (!productLocked && engine != null && engine.running) setMelted(true, false);
+        boolean searching = !productLocked && engine != null && engine.running;
+        setGlow(searching ? 1 : 0);
+        if (searching) setMelted(true, false);
+
         String error = SearchService.saved(this).getString("error", null);
         if (error != null) {
             SearchService.saved(this).edit().remove("error").apply();
-            if (productLocked && overlay != null) {
-                return;
-            }
+            if (productLocked && overlay != null) return;
             LinearLayout box = vertical();
             box.addView(text(error, 16));
             showPanel(box, searchButton, -2);
@@ -384,8 +384,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         String json = SearchService.saved(this).getString("result", null);
         if (json == null) {
-            if (!productLocked && overlay == null && captchaHost == null
-                    && (engine == null || !engine.running)) {
+            if (!productLocked && overlay == null && captchaHost == null && !searching) {
                 setMelted(false, true);
             }
             return;
@@ -483,22 +482,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final View target = captchaHost;
         captchaHost = null;
         captchaMask = null;
-        if (target.getWidth() > 0 && target.getHeight() > 0) {
-            try {
-                Bitmap shot = Bitmap.createBitmap(target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
-                target.draw(new Canvas(shot));
-                VaporView.play(root, shot, target.getLeft(), target.getTop() + target.getTranslationY());
-            } catch (Exception ignored) {
-            }
-        }
         vibrate(root, 2);
         target.animate()
             .alpha(0f)
-            .scaleX(1.18f)
-            .scaleY(1.18f)
-            .translationYBy(-dp(32))
-            .setDuration(420)
-            .setInterpolator(new AccelerateInterpolator(1.4f))
+            .scaleX(1.06f)
+            .scaleY(1.06f)
+            .setDuration(220)
+            .setInterpolator(new AccelerateInterpolator(1.2f))
             .withEndAction(() -> {
                 smokeAnimating = false;
                 root.removeView(target);
@@ -666,7 +656,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             ? "محصول انتخاب‌شده" : p.title.trim();
         TextView name = text(cleanTitle, 15);
         name.setTextIsSelectable(true);
-        name.setShadowLayer(dp(3), 0, dp(2), 0x55000000);
+        name.setShadowLayer(dp(4), 0, dp(2), 0x66000000);
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-1, -2);
         nameLp.topMargin = dp(8);
         nameLp.bottomMargin = dp(4);
@@ -682,20 +672,22 @@ public class MainActivity extends Activity implements SearchService.Screen {
         box.addView(compactBanner("سایز و وزن بسته‌بندی", sizeText));
 
         final List<String[]> extraSpecs = collectExtraSpecs(p);
+        final GlassLayout[] panelHolder = new GlassLayout[1];
+
         if (!extraSpecs.isEmpty()) {
-            box.addView(moreDetailsSection(extraSpecs));
+            box.addView(moreDetailsSection(extraSpecs, panelHolder));
         }
 
         if (isProductUrl(p.url)) {
             TextView primaryBtn = pill("مشاهده صفحه محصول", () -> showPage(p, closest));
-            primaryBtn.setBackground(glass(dp(20), 0xFFFFB26B, 0xFFFF9A3D));
+            primaryBtn.setBackground(glass(dp(20), 0xD9FFB26B, 0xCCFF9A3D));
             primaryBtn.setTextColor(INK);
             LinearLayout.LayoutParams pLp = (LinearLayout.LayoutParams) primaryBtn.getLayoutParams();
             pLp.topMargin = dp(12);
             box.addView(primaryBtn);
 
             TextView secondaryBtn = pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url));
-            secondaryBtn.setBackground(glass(dp(20), 0x99FFFFFF, 0x55E6F4FF));
+            secondaryBtn.setBackground(glass(dp(20), 0x55FFFFFF, 0x26E6F4FF));
             secondaryBtn.setTextColor(NAVY_SUBTLE);
             LinearLayout.LayoutParams sLp = (LinearLayout.LayoutParams) secondaryBtn.getLayoutParams();
             sLp.topMargin = dp(8);
@@ -705,10 +697,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
 
         final GlassLayout panel = showPanel(box, null, -2);
-        panel.setBackground(glass(dp(28), 0xA8FFFFFF, 0x72E8F4FF));
+        panelHolder[0] = panel;
+        panel.setBackground(glass(dp(28), 0x4AFFFFFF, 0x24E8F4FF));
         FrameLayout.LayoutParams fitPanel = (FrameLayout.LayoutParams) panel.getLayoutParams();
         fitPanel.height = FrameLayout.LayoutParams.WRAP_CONTENT;
-        fitPanel.setMargins(dp(30), dp(46), dp(30), dp(46));
+        fitPanel.setMargins(dp(28), dp(44), dp(28), dp(44));
         panel.setLayoutParams(fitPanel);
 
         LinearLayout.LayoutParams fit = (LinearLayout.LayoutParams) ((SwipeSheet) panel).scroll.getLayoutParams();
@@ -763,7 +756,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return list;
     }
 
-    private View moreDetailsSection(final List<String[]> specs) {
+    private View moreDetailsSection(final List<String[]> specs, final GlassLayout[] panelHolder) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(-1, -2);
@@ -777,7 +770,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         toggle.setTypeface(toggle.getTypeface(), android.graphics.Typeface.BOLD);
         toggle.setGravity(Gravity.CENTER);
         toggle.setPadding(dp(12), dp(8), dp(12), dp(8));
-        toggle.setBackground(glass(dp(16), 0xB8FFFFFF, 0x70FFFFFF));
+        toggle.setBackground(glass(dp(16), 0x66FFFFFF, 0x30FFFFFF));
         bouncy(toggle);
         wrap.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
 
@@ -786,33 +779,38 @@ public class MainActivity extends Activity implements SearchService.Screen {
         paper.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         paper.setPadding(dp(14), dp(12), dp(14), dp(12));
         GradientDrawable paperBg = new GradientDrawable();
-        paperBg.setColor(0xF8FFFFFF);
-        paperBg.setCornerRadius(dp(14));
-        paperBg.setStroke(dp(1), 0x440B1A24);
+        paperBg.setColor(0xD9FFFFFF);
+        paperBg.setCornerRadius(dp(16));
+        paperBg.setStroke(dp(1), 0x55FFFFFF);
         paper.setBackground(paperBg);
-        paper.setElevation(dp(4));
+        paper.setElevation(dp(8));
         paper.setVisibility(View.GONE);
         paper.setAlpha(0f);
-        paper.setScaleY(0.85f);
+        paper.setScaleY(0.15f);
         paper.setPivotY(0f);
 
         for (String[] pair : specs) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(4), 0, dp(4));
+            row.setPadding(0, dp(5), 0, dp(5));
 
+            // عنوان مشکی شناور در سمت چپ
             TextView k = new TextView(this);
             k.setText(pair[0] + ":");
             k.setTextSize(12);
             k.setTextColor(INK);
             k.setTypeface(k.getTypeface(), android.graphics.Typeface.BOLD);
+            k.setShadowLayer(dp(3), 0, dp(2), 0x40000000);
 
+            // مقدار سرمه‌ای/آبی برجسته در سمت راست معادل
             TextView v = new TextView(this);
             v.setText(pair[1]);
             v.setTextSize(12);
             v.setTextColor(SPEC_BLUE);
+            v.setTypeface(v.getTypeface(), android.graphics.Typeface.BOLD);
             v.setGravity(Gravity.END);
+            v.setShadowLayer(dp(4), 0, dp(2), 0x550F4C81);
             v.setPadding(dp(10), 0, 0, 0);
 
             row.addView(k, new LinearLayout.LayoutParams(-2, -2));
@@ -826,21 +824,54 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         toggle.setOnClickListener(v -> {
             vibrate(toggle, 0);
+            View panel = panelHolder[0];
             if (paper.getVisibility() != View.VISIBLE) {
                 paper.setVisibility(View.VISIBLE);
                 toggle.setText("بستن جزئیات  ▴");
+                if (panel != null) {
+                    panel.animate().cancel();
+                    panel.animate()
+                        .scaleX(1.035f)
+                        .scaleY(1.02f)
+                        .setDuration(460)
+                        .setInterpolator(new AccelerateDecelerateInterpolator())
+                        .withEndAction(() -> panel.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(320)
+                            .setInterpolator(new OvershootInterpolator(0.9f))
+                            .start())
+                        .start();
+                }
+                paper.animate().cancel();
                 paper.animate()
                     .alpha(1f)
                     .scaleY(1f)
-                    .setDuration(260)
-                    .setInterpolator(new OvershootInterpolator(1.08f))
+                    .setDuration(480)
+                    .setInterpolator(new AccelerateDecelerateInterpolator())
                     .start();
             } else {
                 toggle.setText("جزئیات بیشتر  ▾");
+                if (panel != null) {
+                    panel.animate().cancel();
+                    panel.animate()
+                        .scaleX(0.99f)
+                        .scaleY(0.99f)
+                        .setDuration(340)
+                        .setInterpolator(new AccelerateDecelerateInterpolator())
+                        .withEndAction(() -> panel.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(240)
+                            .start())
+                        .start();
+                }
+                paper.animate().cancel();
                 paper.animate()
                     .alpha(0f)
-                    .scaleY(0.85f)
-                    .setDuration(200)
+                    .scaleY(0.15f)
+                    .setDuration(360)
+                    .setInterpolator(new AccelerateDecelerateInterpolator())
                     .withEndAction(() -> paper.setVisibility(View.GONE))
                     .start();
             }
@@ -868,7 +899,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         strip.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         strip.setHorizontalScrollBarEnabled(false);
         strip.setClipToOutline(true);
-        strip.setBackground(glass(dp(18), 0x88FFFFFF, 0x55FFFFFF));
+        strip.setBackground(glass(dp(18), 0x44FFFFFF, 0x22FFFFFF));
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -897,7 +928,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         for (int i = 0; i < sources.size(); i++) {
             ImageView view = new ImageView(this);
             view.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            view.setBackground(glass(dp(14), 0xD0FFFFFF, 0x88FFFFFF));
+            view.setBackground(glass(dp(14), 0x70FFFFFF, 0x38FFFFFF));
             view.setClipToOutline(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(168), dp(118));
             if (i > 0) lp.leftMargin = dp(8);
@@ -939,10 +970,16 @@ public class MainActivity extends Activity implements SearchService.Screen {
             }
         });
         LinearLayout box = vertical();
+        box.setPadding(dp(8), 0, dp(8), dp(4));
         box.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         box.addView(pill("بازگشت به مشخصات", () -> showProduct(p, closest)));
         box.addView(pill("باز کردن در اپ علی‌بابا", () -> openProduct(p.url)));
-        showPanel(box, null, -1, false);
+        GlassLayout panel = showPanel(box, null, -1, false);
+        if (panel instanceof SwipeSheet) {
+            SwipeSheet sheet = (SwipeSheet) panel;
+            sheet.webView = web;
+            sheet.edgeOnlySwipe = true;
+        }
         box.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
         page = web;
         web.loadUrl(p.url);
@@ -995,7 +1032,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         LinearLayout row = new LinearLayout(this);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(glass(dp(13), 0xB8FFFFFF, 0x70FFFFFF));
+        row.setBackground(glass(dp(13), 0x62FFFFFF, 0x32FFFFFF));
         row.setPadding(dp(10), dp(3), dp(10), dp(3));
 
         TextView rightLabel = text(label, 12);
@@ -1006,8 +1043,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         leftValue.setGravity(Gravity.START);
         leftValue.setPadding(dp(2), dp(1), dp(2), dp(1));
 
-        row.addView(rightLabel, new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(leftValue, new LinearLayout.LayoutParams(0, -2, 1.15f));
+        row.addView(rightLabel, new LinearLayout.LayoutParams(0, -2, 0.95f));
+        row.addView(leftValue, new LinearLayout.LayoutParams(0, -2, 1.35f));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(30));
         lp.topMargin = dp(4);
@@ -1020,7 +1057,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final TextView field = text(items[picked[slot]] + "  ▾", 16);
         field.setGravity(Gravity.CENTER_VERTICAL);
         field.setPadding(dp(14), 0, dp(14), 0);
-        field.setBackground(glass(dp(20), 0xCCFFFFFF, 0x80FFFFFF));
+        field.setBackground(glass(dp(20), 0x66FFFFFF, 0x34FFFFFF));
         field.setElevation(dp(4));
         bouncy(field);
         field.setOnClickListener(v -> openDropdown(slot, field, items));
@@ -1040,7 +1077,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 vibrate(field, 0);
                 closeOverlay();
             });
-            if (i == picked[slot]) option.setBackground(glass(dp(22), 0xF2FFC089, 0xCCFF9A3D));
+            if (i == picked[slot]) option.setBackground(glass(dp(22), 0xB8FFC089, 0x88FF9A3D));
             option.setAlpha(0);
             option.setTranslationY(dp(28));
             option.setScaleX(0.7f);
@@ -1079,7 +1116,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         removeOverlay();
         overlay = new FrameLayout(this);
         overlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        overlay.setBackgroundColor(0x55000000);
+        overlay.setBackgroundColor(0x22000000);
         overlay.setElevation(dp(12));
         overlay.setOnClickListener(v -> {
             if (!captchaShown && !productLocked) closeOverlay();
@@ -1097,7 +1134,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
             panel.addView(content, new LinearLayout.LayoutParams(-1, -2));
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, height, Gravity.CENTER);
-        lp.setMargins(dp(20), dp(36), dp(20), dp(36));
+        if (height == -1) {
+            lp.setMargins(dp(18), dp(36), dp(18), dp(36));
+        } else {
+            lp.setMargins(dp(20), dp(36), dp(20), dp(36));
+        }
         overlay.addView(panel, lp);
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1267,7 +1308,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         TextView button = text(label, 15);
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(10), dp(11), dp(10), dp(11));
-        button.setBackground(glass(dp(22), 0xE6FFFFFF, 0x99FFFFFF));
+        button.setBackground(glass(dp(22), 0x7AFFFFFF, 0x3DFFFFFF));
         bouncy(button);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -1297,13 +1338,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
         GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             new int[] {top, bottom});
         shape.setCornerRadius(radius);
-        shape.setStroke(dp(1), 0xF2FFFFFF);
+        shape.setStroke(dp(1), 0x99FFFFFF);
         return shape;
     }
 
     private View drop() {
         View view = new View(this);
-        GradientDrawable water = glass(dp(20), 0xF2FFFFFF, 0x8099D8FF);
+        GradientDrawable water = glass(dp(20), 0xB8FFFFFF, 0x6699D8FF);
         water.setShape(GradientDrawable.OVAL);
         view.setBackground(water);
         return view;
@@ -1318,7 +1359,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         private float holeRadius;
         private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix matrix = new Matrix();
         private final int[] location = new int[2];
 
@@ -1326,9 +1366,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
             super(context);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
             clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(dp(2));
-            borderPaint.setColor(0xE6FFFFFF);
         }
 
         void setHole(float left, float top, float width, float height, float radius) {
@@ -1382,7 +1419,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
             if (!hole.isEmpty()) {
                 canvas.drawRoundRect(hole, holeRadius, holeRadius, clearPaint);
-                canvas.drawRoundRect(hole, holeRadius, holeRadius, borderPaint);
             }
         }
     }
@@ -1424,6 +1460,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(shader);
+            paint.setAlpha(135);
             canvas.drawRoundRect(bounds, radius, radius, paint);
 
             if (nightLevel > 0 && blurredNight != null && !blurredNight.isRecycled()) {
@@ -1433,7 +1470,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 paint.setAntiAlias(true);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setShader(night);
-                paint.setAlpha(Math.round(255 * nightLevel));
+                paint.setAlpha(Math.round(145 * nightLevel));
                 canvas.drawRoundRect(bounds, radius, radius, paint);
             }
 
@@ -1441,7 +1478,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
-                new int[] {0xD9FFFFFF, 0x80FFFFFF, 0xA6E6F4FF}, null, Shader.TileMode.CLAMP));
+                new int[] {0x48FFFFFF, 0x1EFFFFFF, 0x36DDF3FF}, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(bounds, radius, radius, paint);
 
             insetGlow.set(bounds.left + dp(2), bounds.top + dp(2),
@@ -1449,17 +1486,19 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.reset();
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(0x2866C7FF);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(0x367ED2FF);
             canvas.drawRoundRect(insetGlow, Math.max(0, radius - dp(2)), Math.max(0, radius - dp(2)), paint);
 
-            paint.setColor(0xE6FFFFFF);
+            paint.setColor(0x88FFFFFF);
             canvas.drawRoundRect(bounds, radius, radius, paint);
         }
     }
 
     private class SwipeSheet extends GlassLayout {
         ScrollView scroll;
+        WebView webView;
+        boolean edgeOnlySwipe;
         private float downX, downY;
         private boolean dragging;
         private VelocityTracker speed;
@@ -1468,16 +1507,39 @@ public class MainActivity extends Activity implements SearchService.Screen {
             super(context);
         }
 
+        private boolean isEdgeOrHandle(float rawX, float rawY) {
+            int[] place = new int[2];
+            getLocationOnScreen(place);
+            float localX = rawX - place[0];
+            float localY = rawY - place[1];
+            int w = getWidth();
+            int h = getHeight();
+            int edge = dp(28);
+            boolean sideEdge = localX < edge || localX > w - edge;
+            boolean topHandle = localY >= 0 && localY < dp(56);
+            boolean bottomEdge = localY > h - dp(32) && localY <= h;
+            return sideEdge || topHandle || bottomEdge;
+        }
+
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
                 downX = e.getRawX();
                 downY = e.getRawY();
                 dragging = false;
-            } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            } else if (action == MotionEvent.ACTION_MOVE) {
                 float dy = e.getRawY() - downY;
                 float dx = Math.abs(e.getRawX() - downX);
                 int touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+
+                if (edgeOnlySwipe) {
+                    if (isEdgeOrHandle(downX, downY) && -dy > touchSlop && -dy > dx * 1.15f) {
+                        dragging = true;
+                    }
+                    return dragging;
+                }
+
                 if (productLocked) {
                     if (-dy > touchSlop && -dy > dx * 0.85f) dragging = true;
                 } else {
@@ -1494,6 +1556,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
         @SuppressLint("ClickableViewAccessibility")
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (edgeOnlySwipe && !dragging && e.getActionMasked() != MotionEvent.ACTION_DOWN) {
+                return false;
+            }
             if (speed == null) speed = VelocityTracker.obtain();
             MotionEvent raw = MotionEvent.obtain(e);
             raw.setLocation(e.getRawX(), e.getRawY());
@@ -1505,7 +1570,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 downY = e.getRawY();
             } else if (action == MotionEvent.ACTION_MOVE) {
                 float dy = e.getRawY() - downY;
-                if (productLocked) {
+                if (productLocked && !edgeOnlySwipe) {
                     setTranslationY(dy < 0 ? dy : dy * 0.25f);
                     float progress = Math.min(1f, Math.max(0f, -dy / dp(320)));
                     setScaleX(1f - progress * 0.1f);
@@ -1520,12 +1585,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
                     || (getTranslationY() < -dp(30) && vy < -dp(500)));
                 speed.recycle();
                 speed = null;
+                boolean wasDragging = dragging;
                 dragging = false;
                 if (gone) {
                     vibrate(this, 2);
-                    if (productLocked) dismissLockedProductToHome();
+                    if (productLocked && !edgeOnlySwipe) dismissLockedProductToHome();
                     else vaporize(this);
-                } else {
+                } else if (wasDragging) {
                     animate().translationY(0).scaleX(1f).scaleY(1f).setDuration(250).start();
                 }
             }
