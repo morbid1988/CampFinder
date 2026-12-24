@@ -73,6 +73,11 @@ public class HistoryStore {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    private static String normalizeUrl(String url) {
+        if (url == null) return "";
+        return url.trim().split("\\?")[0];
+    }
+
     public static synchronized List<Entry> loadAndPrune(Context ctx) {
         long now = System.currentTimeMillis();
         String raw = prefs(ctx).getString(KEY_ITEMS, "[]");
@@ -112,11 +117,12 @@ public class HistoryStore {
         List<Entry> updated = new ArrayList<>();
         updated.add(entry);
 
+        String entryNormUrl = normalizeUrl(entry.productUrl);
         Iterator<Entry> it = current.iterator();
         while (it.hasNext()) {
             Entry e = it.next();
             boolean sameId = !entry.id.isEmpty() && entry.id.equals(e.id);
-            boolean sameUrl = !entry.productUrl.isEmpty() && entry.productUrl.equals(e.productUrl);
+            boolean sameUrl = !entryNormUrl.isEmpty() && entryNormUrl.equals(normalizeUrl(e.productUrl));
             if (!sameId && !sameUrl) {
                 updated.add(e);
             }
