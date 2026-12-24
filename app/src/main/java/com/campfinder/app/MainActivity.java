@@ -1479,7 +1479,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.reset();
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.5f));
+            paint.setStrokeWidth(dp(2));
             paint.setColor(0x367ED2FF);
             canvas.drawRoundRect(insetGlow, Math.max(0, radius - dp(2)), Math.max(0, radius - dp(2)), paint);
 
