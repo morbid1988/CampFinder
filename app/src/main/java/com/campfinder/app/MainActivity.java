@@ -719,8 +719,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final int childCount = box.getChildCount();
         for (int i = 0; i < childCount; i++) {
             View child = box.getChildAt(i);
-            child.setAlpha(0f);
-            child.setTranslationY(-dp(540) - i * dp(55));
+            child.setAlpha(1f);
+            child.setTranslationY(0f);
         }
 
         panel.post(() -> {
@@ -729,15 +729,24 @@ public class MainActivity extends Activity implements SearchService.Screen {
             panel.setScaleY(1f);
 
             RectF vessel = new RectF(panel.getLeft(), panel.getTop(), panel.getRight(), panel.getBottom());
-            final RainFillView water = new RainFillView(this, vessel);
-            layer.addView(water, new FrameLayout.LayoutParams(-1, -1));
+            Bitmap snapshot = null;
+            if (panel.getWidth() > 0 && panel.getHeight() > 0) {
+                snapshot = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
+                Canvas snapCanvas = new Canvas(snapshot);
+                panel.setVisibility(View.VISIBLE);
+                panel.setAlpha(1f);
+                panel.draw(snapCanvas);
+                panel.setVisibility(View.INVISIBLE);
+                panel.setAlpha(0f);
+            }
 
-            water.start(() -> {
+            final DropletAssemblyView rainAssembly = new DropletAssemblyView(this, vessel, snapshot);
+            layer.addView(rainAssembly, new FrameLayout.LayoutParams(-1, -1));
+
+            rainAssembly.start(() -> {
                 panel.setAlpha(1f);
                 panel.setVisibility(View.VISIBLE);
-                rainInPopupParts(box);
-                water.animate().alpha(0f).setDuration(420)
-                    .withEndAction(() -> layer.removeView(water)).start();
+                layer.removeView(rainAssembly);
             });
         });
     }
@@ -795,7 +804,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(5), 0, dp(5));
 
-            // عنوان مشکی شناور در سمت چپ
             TextView k = new TextView(this);
             k.setText(pair[0] + ":");
             k.setTextSize(12);
@@ -803,7 +811,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
             k.setTypeface(k.getTypeface(), android.graphics.Typeface.BOLD);
             k.setShadowLayer(dp(3), 0, dp(2), 0x40000000);
 
-            // مقدار سرمه‌ای/آبی برجسته در سمت راست معادل
             TextView v = new TextView(this);
             v.setText(pair[1]);
             v.setTextSize(12);
@@ -878,20 +885,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         });
 
         return wrap;
-    }
-
-    private void rainInPopupParts(LinearLayout box) {
-        int count = box.getChildCount();
-        for (int i = 0; i < count; i++) {
-            View child = box.getChildAt(i);
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(i * 65L)
-                .setDuration(520L)
-                .setInterpolator(new OvershootInterpolator(1.06f))
-                .start();
-        }
     }
 
     private View gallery(Product p, Bitmap first) {
