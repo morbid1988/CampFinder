@@ -89,7 +89,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
     private Bitmap blurred, blurredNight, orbBitmap;
-    private ImageView nightBackground;
+    private LiveWallpaperBackdrop wallpaperBackdrop;
     private float nightLevel;
     private ValueAnimator dayNight;
     private FrameLayout root, overlay, historyOverlay;
@@ -164,6 +164,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
             Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
             if (gyro != null) sensors.registerListener(tilt, gyro, SensorManager.SENSOR_DELAY_GAME);
         }
+        if (wallpaperBackdrop != null) {
+            wallpaperBackdrop.setNightLevel(nightLevel);
+            wallpaperBackdrop.onHostResume();
+        }
         SearchService.screen = this;
         captchaShown = false;
         handler.removeCallbacks(forceHideCaptchaAfterPass);
@@ -181,6 +185,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         releaseBrowser();
         removeCaptchaHost();
         if (captchaShown && !productLocked) removeOverlay();
+        if (wallpaperBackdrop != null) wallpaperBackdrop.onHostPause();
         SensorManager sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensors != null) sensors.unregisterListener(tilt);
         super.onPause();
@@ -229,17 +234,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         root = new FrameLayout(this);
 
-        ImageView background = new ImageView(this);
-        background.setImageBitmap(photo);
-        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        root.addView(background, new FrameLayout.LayoutParams(-1, -1));
-
-        nightBackground = new ImageView(this);
-        nightBackground.setImageBitmap(nightPhoto);
-        nightBackground.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        root.addView(nightBackground, new FrameLayout.LayoutParams(-1, -1));
-        nightLevel = isDark(getResources().getConfiguration()) ? 1 : 0;
-        nightBackground.setAlpha(nightLevel);
+        nightLevel = isDark(getResources().getConfiguration()) ? 1f : 0f;
+        wallpaperBackdrop = new LiveWallpaperBackdrop(this, R.raw.camp_day, R.raw.camp_night);
+        wallpaperBackdrop.setNightLevel(nightLevel);
+        root.addView(wallpaperBackdrop, new FrameLayout.LayoutParams(-1, -1));
 
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -690,7 +688,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        fadeTo(isDark(config) ? 1 : 0);
+        fadeTo(isDark(config) ? 1f : 0f);
     }
 
     private static boolean isDark(Configuration config) {
@@ -705,7 +703,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         dayNight.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f));
         dayNight.addUpdateListener(animation -> {
             nightLevel = (Float) animation.getAnimatedValue();
-            nightBackground.setAlpha(nightLevel);
+            if (wallpaperBackdrop != null) wallpaperBackdrop.setNightLevel(nightLevel);
             if (captchaMask != null) captchaMask.invalidate();
             redraw(root);
         });
@@ -1757,6 +1755,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
         if (dayNight != null) dayNight.cancel();
         if (glow != null) glow.cancel();
         handler.removeCallbacksAndMessages(null);
+        if (wallpaperBackdrop != null) {
+            wallpaperBackdrop.onHostDestroy();
+            wallpaperBackdrop = null;
+        }
         if (isFinishing()) SearchService.stop(this);
         super.onDestroy();
     }
