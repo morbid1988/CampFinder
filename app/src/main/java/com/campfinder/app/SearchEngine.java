@@ -16,7 +16,10 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -81,6 +84,12 @@ class SearchEngine {
         + "brand:kv['Brand Name']||attr(/^brand( name)?:?$/i),specs:specs.join('\\n'),"
         + "ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};})()";
 
+    private static final String CLEAN_POST_CAPTCHA_JS = "(function(){"
+        + "document.querySelectorAll('video,iframe,[class*=banner i],[class*=promo i],[class*=ad i],[class*=video i],[data-spm*=video]').forEach(function(el){"
+        + "  try{el.remove();}catch(e){}"
+        + "});"
+        + "})()";
+
     private static final String GOOGLE_JS = "(function(){if(window.__old)return null;var out=[],seen={};"
         + "document.querySelectorAll('a[href^=\"http\"]').forEach(function(a){var h=a.hostname;"
         + "if(/google|gstatic|youtube|digikala|torob|alibaba|instagram/.test(h)||seen[h]||!a.querySelector('h3'))return;"
@@ -124,6 +133,7 @@ class SearchEngine {
     static final int[] PRICES = {1, 2, 3, 5, 8, 10, 15, 20, 30, 50};
     static final int[] ORDERS = {1, 2, 3, 5};
 
+    private final Context appContext;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Listener listener;
     final WebView web;
@@ -139,9 +149,10 @@ class SearchEngine {
     boolean running, waitingForHuman;
 
     SearchEngine(Context context, Listener listener) {
+        this.appContext = context.getApplicationContext();
         this.listener = listener;
-        web = browser(context);
-        google = browser(context);
+        web = browser(appContext);
+        google = browser(appContext);
         CookieManager.getInstance().setCookie("https://www.alibaba.com",
             "sc_g_cfg_f=sc_b_currency=USD&sc_b_locale=en_US&sc_b_site=US; domain=.alibaba.com; path=/");
     }
@@ -226,11 +237,31 @@ class SearchEngine {
     }
 
     private static boolean blocked(WebView w) {
-        String url = String.valueOf(w.getUrl()).toLowerCase();
-        String name = String.valueOf(w.getTitle()).toLowerCase();
+        String url = String.valueOf(w.getUrl()).toLowerCase(Locale.US);
+        String name = String.valueOf(w.getTitle()).toLowerCase(Locale.US);
         return url.contains("punish") || url.contains("captcha") || url.contains("/sorry/")
             || url.contains("_____tmd_____")
             || name.contains("captcha") || name.contains("verification") || name.contains("security");
+    }
+
+    private boolean isAlreadyInHistory(Product p) {
+        if (p == null) return false;
+        List<HistoryStore.Entry> entries = HistoryStore.loadAndPrune(appContext);
+        if (entries.isEmpty()) return false;
+        Set<String> seenUrls = new HashSet<>();
+        Set<String> seenTitles = new HashSet<>();
+        for (HistoryStore.Entry e : entries) {
+            if (e.productUrl != null && !e.productUrl.trim().isEmpty()) {
+                seenUrls.add(e.productUrl.trim().split("\\?")[0]);
+            }
+            if (e.title != null && !e.title.trim().isEmpty()) {
+                seenTitles.add(e.title.trim().toLowerCase(Locale.US));
+            }
+        }
+        String candUrl = p.url != null ? p.url.trim().split("\\?")[0] : "";
+        String candTitle = p.title != null ? p.title.trim().toLowerCase(Locale.US) : "";
+        return (!candUrl.isEmpty() && seenUrls.contains(candUrl))
+            || (!candTitle.isEmpty() && seenTitles.contains(candTitle));
     }
 
     private void checkHuman(final int id, final Runnable needed, final Runnable clear) {
@@ -266,6 +297,12 @@ class SearchEngine {
                     return;
                 }
                 waitingForHuman = false;
+                try {
+                    web.stopLoading();
+                    web.evaluateJavascript(CLEAN_POST_CAPTCHA_JS, null);
+                } catch (Exception ignored) {
+                }
+                offscreen(web);
                 CookieManager.getInstance().flush();
                 listener.onCaptchaPassed();
                 resume.run();
@@ -317,6 +354,7 @@ class SearchEngine {
                 p.image = o.optString("img");
                 p.title = o.optString("title");
                 parseCard(o.getString("text").replace(",", ""), p);
+                if (isAlreadyInHistory(p)) continue;
                 found.add(p);
             }
         } catch (Exception ignored) {
@@ -349,7 +387,9 @@ class SearchEngine {
     int misses(Product p) {
         int count = 0;
         if (!(p.price > 0 && p.price <= PRICES[picked[1]])) count++;
-        if (!(p.moq > 0 && p.moq <= ORDERS[picked[2]])) count++;
+        int orderIdx = Math.max(0, Math.min(ORDERS.length - 1, picked[2]));
+        boolean orderOk = orderIdx == 0 ? (p.moq == 1) : (p.moq > 0 && p.moq <= ORDERS[orderIdx]);
+        if (!orderOk) count++;
         if (p.years >= 0 && p.years <= 3) count++;
         return count;
     }
@@ -357,7 +397,7 @@ class SearchEngine {
     private void choose(int id) {
         if (id != run || !running) return;
         if (found.isEmpty()) {
-            fail("محصولی از صفحه علی‌بابا خوانده نشد.\n" + web.getTitle());
+            fail("محصول جدیدی خارج از لیست آرشیو پیدا نشد.");
             return;
         }
         Collections.sort(found, (a, b) -> misses(a) != misses(b)
@@ -427,6 +467,10 @@ class SearchEngine {
 
     private void judge(int id, int index, Product p) {
         if (id != run || !running) return;
+        if (isAlreadyInHistory(p)) {
+            inspect(id, index + 1);
+            return;
+        }
         if (p.url == null || !p.url.matches(".*[/]product(-detail)?[/].*[0-9]{6,}[.]html.*")) {
             inspect(id, index + 1);
             return;
