@@ -1,6 +1,7 @@
 package com.campfinder.app;
 
 import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -29,16 +30,22 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -59,11 +66,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private static final int NAVY_SUBTLE = 0xFF1A3A52;
     private static final int SPEC_BLUE = 0xFF1565C0;
     private static final int ORANGE = 0xFFFF9A3D;
+
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
     private final String[] markets = {
         "در بازار ایران وجود ندارد", "کمیاب است", "کارایی و قیمت کاملاً برتر"
     };
     private final int[] picked = {0, 5, 3, 0};
+
     private Bitmap productPhoto;
     private boolean captchaShown;
     private boolean smokeAnimating;
@@ -273,8 +282,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void redraw(View view) {
         if (view instanceof GlassLayout) view.invalidate();
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) redraw(group.getChildAt(i));
         }
     }
@@ -295,7 +304,37 @@ public class MainActivity extends Activity implements SearchService.Screen {
             Math.max(1, photo.getHeight() / 2), true);
     }
 
+    /** Unified haptic feedback for API 26+ / 31+ with fallback to View haptics. */
+    private void vibrate(View target, int level) {
+        if (target != null) {
+            target.setHapticFeedbackEnabled(true);
+            int fb = level >= 2
+                ? HapticFeedbackConstants.LONG_PRESS
+                : (level == 1 ? HapticFeedbackConstants.CONTEXT_CLICK : HapticFeedbackConstants.KEYBOARD_TAP);
+            target.performHapticFeedback(fb);
+        }
+        try {
+            Vibrator vib;
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                vib = vm != null ? vm.getDefaultVibrator() : null;
+            } else {
+                vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vib == null || !vib.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                long ms = level >= 2 ? 45L : (level == 1 ? 22L : 14L);
+                int amp = level >= 2 ? 220 : (level == 1 ? 150 : 100);
+                vib.vibrate(VibrationEffect.createOneShot(ms, amp));
+            } else {
+                vib.vibrate(level >= 2 ? 45L : 16L);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void startSearch() {
+        vibrate(searchButton, 1);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -420,9 +459,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         root.addView(host, hostLp);
         captchaHost = host;
 
-        Haptics.soft(this);
-        host.setHapticFeedbackEnabled(true);
-        host.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+        vibrate(host, 1);
         host.animate().alpha(1f).setDuration(280).start();
         focusSlider(web, window, wait, host, 0);
     }
@@ -454,9 +491,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             } catch (Exception ignored) {
             }
         }
-        Haptics.strong(this);
-        root.setHapticFeedbackEnabled(true);
-        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        vibrate(root, 2);
         target.animate()
             .alpha(0f)
             .scaleX(1.18f)
@@ -489,7 +524,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void dismissLockedProductToHome() {
         productLocked = false;
-        SearchService.stop(this);
+        SearchService.unlockAndStop(this);
         setGlow(0);
         if (overlay == null) {
             setMelted(false, true);
@@ -609,7 +644,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         productLocked = true;
         SearchService.stopAfterFound(this);
         setGlow(0);
-        Haptics.strong(this);
+        vibrate(root, 2);
         setMelted(true, false);
         pouring = true;
         showProduct(p, closest);
@@ -790,7 +825,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         wrap.addView(paper, paperLp);
 
         toggle.setOnClickListener(v -> {
-            Haptics.soft(this);
+            vibrate(toggle, 0);
             if (paper.getVisibility() != View.VISIBLE) {
                 paper.setVisibility(View.VISIBLE);
                 toggle.setText("بستن جزئیات  ▴");
@@ -829,7 +864,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private View gallery(Product p, Bitmap first) {
-        android.widget.HorizontalScrollView strip = new android.widget.HorizontalScrollView(this);
+        HorizontalScrollView strip = new HorizontalScrollView(this);
         strip.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         strip.setHorizontalScrollBarEnabled(false);
         strip.setClipToOutline(true);
@@ -841,13 +876,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
         strip.addView(row);
 
         List<String> sources = new ArrayList<>();
-        if (!p.images.isEmpty()) {
+        if (p.images != null && !p.images.isEmpty()) {
             for (int i = 0; i < Math.min(p.images.size(), 4); i++) {
                 sources.add(p.images.get(i));
             }
         }
         if (sources.isEmpty()) {
-            if (first != null) {
+            if (first != null && !first.isRecycled()) {
                 ImageView iv = new ImageView(this);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setImageBitmap(first);
@@ -873,9 +908,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
         new Thread(() -> {
             for (int i = 0; i < sources.size(); i++) {
                 final ImageView view = views[i];
-                final Bitmap picture = i == 0 && first != null ? first : Net.image(sources.get(i));
+                final Bitmap picture = (i == 0 && first != null && !first.isRecycled())
+                    ? first : Net.image(sources.get(i));
                 handler.post(() -> {
-                    if (picture != null) view.setImageBitmap(picture);
+                    if (isFinishing()) return;
+                    if (picture != null && !picture.isRecycled()) view.setImageBitmap(picture);
                     else view.setVisibility(View.GONE);
                 });
             }
@@ -883,7 +920,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return strip;
     }
 
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled")
     private void showPage(final Product p, final boolean closest) {
         if (!isProductUrl(p.url)) return;
         removeOverlay();
@@ -895,7 +932,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         web.getSettings().setLoadWithOverviewMode(true);
         web.getSettings().setBuiltInZoomControls(true);
         web.getSettings().setDisplayZoomControls(false);
-        web.setWebViewClient(new android.webkit.WebViewClient() {
+        web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !url.startsWith("https://") && !url.startsWith("http://");
@@ -949,7 +986,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         page = null;
         old.stopLoading();
         handler.postDelayed(() -> {
-            if (old.getParent() != null) ((android.view.ViewGroup) old.getParent()).removeView(old);
+            if (old.getParent() != null) ((ViewGroup) old.getParent()).removeView(old);
             old.destroy();
         }, 400);
     }
@@ -993,13 +1030,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void openDropdown(final int slot, final TextView field, final String[] items) {
+        vibrate(field, 0);
         LinearLayout box = vertical();
         for (int i = 0; i < items.length; i++) {
             final int index = i;
             View option = pill(items[i], () -> {
                 picked[slot] = index;
                 field.setText(items[index] + "  ▾");
-                Haptics.soft(this);
+                vibrate(field, 0);
                 closeOverlay();
             });
             if (i == picked[slot]) option.setBackground(glass(dp(22), 0xF2FFC089, 0xCCFF9A3D));
@@ -1141,9 +1179,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             Bitmap shot = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
             panel.draw(new Canvas(shot));
             float x = panel.getLeft(), y = panel.getTop() + panel.getTranslationY();
-            Haptics.strong(this);
-            panel.setHapticFeedbackEnabled(true);
-            panel.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            vibrate(panel, 2);
             panel.setVisibility(View.INVISIBLE);
             VaporView.play(root, shot, x, y);
         } catch (Exception ignored) {
@@ -1240,13 +1276,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return button;
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private void bouncy(final View view) {
         view.setHapticFeedbackEnabled(true);
         view.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
-                Haptics.tap(v.getContext());
-                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                vibrate(v, 0);
                 v.animate().scaleX(0.96f).scaleY(0.9f).translationZ(-v.getElevation())
                     .setStartDelay(0).setDuration(80).start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -1375,6 +1411,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             float scale = Math.max((float) top.getWidth() / blurred.getWidth(),
                 (float) top.getHeight() / blurred.getHeight());
             getLocationInWindow(location);
+            matrix.reset();
             matrix.setScale(scale, scale);
             matrix.postTranslate((top.getWidth() - blurred.getWidth() * scale) / 2 - location[0],
                 (top.getHeight() - blurred.getHeight() * scale) / 2 - location[1]);
@@ -1442,7 +1479,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 float dx = Math.abs(e.getRawX() - downX);
                 int touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
                 if (productLocked) {
-                    if (Math.abs(dy) > touchSlop && Math.abs(dy) > dx * 0.8f) dragging = true;
+                    if (-dy > touchSlop && -dy > dx * 0.85f) dragging = true;
                 } else {
                     int[] place = new int[2];
                     getLocationOnScreen(place);
@@ -1454,6 +1491,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             return dragging;
         }
 
+        @SuppressLint("ClickableViewAccessibility")
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             if (speed == null) speed = VelocityTracker.obtain();
@@ -1484,7 +1522,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 speed = null;
                 dragging = false;
                 if (gone) {
-                    Haptics.strong(MainActivity.this);
+                    vibrate(this, 2);
                     if (productLocked) dismissLockedProductToHome();
                     else vaporize(this);
                 } else {
