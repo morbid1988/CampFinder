@@ -10,6 +10,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 
@@ -87,7 +88,8 @@ public class HistoryStore {
                     continue;
                 }
                 Entry e = Entry.fromJson(obj);
-                if (e.foundAtMillis > 0L && (now - e.foundAtMillis) < ONE_WEEK_MS) {
+                boolean expired = e.foundAtMillis <= 0L || (now - e.foundAtMillis) >= ONE_WEEK_MS;
+                if (!expired) {
                     valid.add(e);
                 } else {
                     changed = true;
@@ -110,7 +112,9 @@ public class HistoryStore {
         List<Entry> updated = new ArrayList<>();
         updated.add(entry);
 
-        for (Entry e : current) {
+        Iterator<Entry> it = current.iterator();
+        while (it.hasNext()) {
+            Entry e = it.next();
             boolean sameId = !entry.id.isEmpty() && entry.id.equals(e.id);
             boolean sameUrl = !entry.productUrl.isEmpty() && entry.productUrl.equals(e.productUrl);
             if (!sameId && !sameUrl) {
