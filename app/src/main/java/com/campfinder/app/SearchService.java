@@ -17,18 +17,18 @@ import android.os.PowerManager;
 
 import org.json.JSONObject;
 
-/** Keeps the search and 10-minute background history recording alive while minimised. */
+/** Keeps the search and 5-minute history cycle alive while the app is open or in multitasking. */
 public class SearchService extends Service implements SearchEngine.Listener {
     interface Screen {
         void refresh();
     }
 
-    private static final long TEN_MINUTES_MS = 10L * 60L * 1000L;
+    private static final long FIVE_MINUTES_MS = 5L * 60L * 1000L;
 
     static Screen screen;
     static SearchEngine engine;
     private static volatile boolean resultFound;
-    private static volatile boolean backgroundHistoryEnabled;
+    private static volatile boolean continuousHistoryEnabled;
     private static int[] lastPicked;
 
     private final Handler scheduler = new Handler(Looper.getMainLooper());
@@ -38,7 +38,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
         @Override
         public void run() {
             HistoryStore.loadAndPrune(SearchService.this);
-            if (!backgroundHistoryEnabled || lastPicked == null) return;
+            if (!continuousHistoryEnabled || lastPicked == null) return;
 
             if (engine == null || !engine.running) {
                 resultFound = false;
@@ -47,7 +47,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
                 acquireWakeLock();
                 engine.start(lastPicked);
             }
-            scheduler.postDelayed(this, TEN_MINUTES_MS);
+            scheduler.postDelayed(this, FIVE_MINUTES_MS);
         }
     };
 
@@ -57,7 +57,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     static void start(Context c, int[] picked) {
         resultFound = false;
-        backgroundHistoryEnabled = true;
+        continuousHistoryEnabled = true;
         lastPicked = picked != null ? picked.clone() : null;
         saved(c).edit().clear().apply();
 
@@ -69,20 +69,17 @@ public class SearchService extends Service implements SearchEngine.Listener {
         }
     }
 
-    /** Cancels the search, background cycle, notifications, and saved result. */
     static void stop(Context c) {
-        backgroundHistoryEnabled = false;
+        continuousHistoryEnabled = false;
         stopInternal(c, true, true);
     }
 
-    /** Unlocks after the user dismisses the found product and clears saved search state. */
     static void unlockAndStop(Context c) {
         stop(c);
     }
 
-    /** Stops active engine after finding a product while keeping 10-minute history alive if needed. */
     static void stopAfterFound(Context c) {
-        stopInternal(c, !backgroundHistoryEnabled, false);
+        stopInternal(c, !continuousHistoryEnabled, false);
     }
 
     private static void stopInternal(Context c, boolean stopServiceIntent, boolean clearSaved) {
@@ -114,10 +111,9 @@ public class SearchService extends Service implements SearchEngine.Listener {
         }
     }
 
-    /** The app was swiped away from the recent apps. */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        backgroundHistoryEnabled = false;
+        continuousHistoryEnabled = false;
         scheduler.removeCallbacksAndMessages(null);
         stopInternal(this, false, true);
         stopSelf();
@@ -148,9 +144,9 @@ public class SearchService extends Service implements SearchEngine.Listener {
         int[] picked = intent == null ? null : intent.getIntArrayExtra("picked");
         if (picked != null) {
             lastPicked = picked.clone();
-            backgroundHistoryEnabled = true;
+            continuousHistoryEnabled = true;
         } else if (lastPicked == null) {
-            backgroundHistoryEnabled = false;
+            continuousHistoryEnabled = false;
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
@@ -172,8 +168,8 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     private void scheduleNextHistoryTick() {
         scheduler.removeCallbacks(periodicHistoryRunnable);
-        if (backgroundHistoryEnabled) {
-            scheduler.postDelayed(periodicHistoryRunnable, TEN_MINUTES_MS);
+        if (continuousHistoryEnabled) {
+            scheduler.postDelayed(periodicHistoryRunnable, FIVE_MINUTES_MS);
         }
     }
 
@@ -264,7 +260,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
         tell();
         release();
 
-        if (!backgroundHistoryEnabled) {
+        if (!continuousHistoryEnabled) {
             if (Build.VERSION.SDK_INT >= 24) {
                 stopForeground(STOP_FOREGROUND_REMOVE);
             } else {
@@ -287,7 +283,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
         if (screen == null) alert(text);
         tell();
         release();
-        if (!backgroundHistoryEnabled) {
+        if (!continuousHistoryEnabled) {
             scheduler.removeCallbacksAndMessages(null);
             if (Build.VERSION.SDK_INT >= 24) {
                 stopForeground(STOP_FOREGROUND_REMOVE);
@@ -309,7 +305,6 @@ public class SearchService extends Service implements SearchEngine.Listener {
         }
     }
 
-    /** Android limits how long this kind of service may run. */
     public void onTimeout(int startId) {
         if (resultFound) return;
         SearchEngine current = engine;
