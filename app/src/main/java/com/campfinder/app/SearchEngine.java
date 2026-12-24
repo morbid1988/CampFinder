@@ -87,13 +87,30 @@ class SearchEngine {
         + "seen[h]=1;out.push(a.href);});return out.slice(0,6);})()";
 
     /** JavaScript function that returns the visible slider of Alibaba's human check, or null. */
-    static final String FIND_SLIDER = "function(){var s=['.nc-container','#nocaptcha','[id^=nc_][id$=_wrapper]',"
-        + "'.nc_scale','iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog','.baxia-dialog-content','[id*=baxia]'];"
+    static final String FIND_SLIDER = "function(){var s=['.nc_scale','.nc-container','#nocaptcha','[id^=nc_][id$=_wrapper]',"
+        + "'iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog','.baxia-dialog-content','[id*=baxia]'];"
         + "for(var i=0;i<s.length;i++){var l=document.querySelectorAll(s[i]);for(var j=0;j<l.length;j++){"
         + "var r=l[j].getBoundingClientRect(),ok=r.width>40&&r.height>20&&r.bottom>0&&r.right>0;"
         + "for(var n=l[j];ok&&n&&n.nodeType===1;n=n.parentElement){var c=getComputedStyle(n);"
         + "if(c.display==='none'||c.visibility==='hidden'||+c.opacity===0)ok=false;}"
         + "if(ok)return l[j];}}return null;}";
+
+    /** Hides everything except the slider bar and returns its viewport rect. */
+    static final String ISOLATE_SLIDER_JS = "(function(){"
+        + "var slider=(" + FIND_SLIDER + ")();"
+        + "var keep=new Set();"
+        + "if(slider){for(var n=slider;n&&n!==document.documentElement;n=n.parentElement)keep.add(n);}"
+        + "var all=document.querySelectorAll('body *');"
+        + "for(var i=0;i<all.length;i++){var el=all[i];"
+        + "if(keep.has(el)||(slider&&el.contains(slider))||(slider&&slider.contains(el)))continue;"
+        + "el.style.setProperty('opacity','0','important');"
+        + "el.style.setProperty('pointer-events','none','important');}"
+        + "if(document.documentElement)document.documentElement.style.setProperty('background','transparent','important');"
+        + "if(document.body)document.body.style.setProperty('background','transparent','important');"
+        + "if(!slider)return null;"
+        + "var r=slider.getBoundingClientRect(),v=window.visualViewport;"
+        + "var ox=v?v.offsetLeft:0,oy=v?v.offsetTop:0,vw=v?v.width:window.innerWidth;"
+        + "return [r.left-ox,r.top-oy,r.width,r.height,vw];})()";
 
     static final String[] WORDS = {
         "camping tent", "sleeping bag", "camping backpack", "camping stove", "camping cookware",
@@ -137,6 +154,7 @@ class SearchEngine {
         w.getSettings().setUserAgentString(Net.AGENT);
         w.getSettings().setUseWideViewPort(true);
         w.getSettings().setLoadWithOverviewMode(true);
+        w.setBackgroundColor(0x00000000);
         w.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
