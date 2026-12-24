@@ -124,6 +124,24 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
     };
 
+    private final Runnable forceHideCaptchaAfterPass = () -> {
+        captchaShown = false;
+        removeCaptchaHost();
+        SearchEngine engine = SearchService.engine;
+        if (engine != null && engine.web != null) {
+            try {
+                engine.web.stopLoading();
+                engine.web.setAlpha(0f);
+                engine.web.setVisibility(View.GONE);
+            } catch (Exception ignored) {
+            }
+            SearchEngine.offscreen(engine.web);
+        }
+        if (!productLocked && overlay != null && page == null) {
+            removeOverlay();
+        }
+    };
+
     private final SensorEventListener tilt = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
@@ -148,6 +166,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         SearchService.screen = this;
         captchaShown = false;
+        handler.removeCallbacks(forceHideCaptchaAfterPass);
         removeCaptchaHost();
         handler.removeCallbacks(periodicHistoryTick);
         handler.postDelayed(periodicHistoryTick, FIVE_MINUTES_MS);
@@ -157,6 +176,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     protected void onPause() {
         handler.removeCallbacks(periodicHistoryTick);
+        handler.removeCallbacks(forceHideCaptchaAfterPass);
         SearchService.screen = null;
         releaseBrowser();
         removeCaptchaHost();
@@ -331,9 +351,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
         if (currentlySearching) {
             vibrate(searchButton, 1);
             productLocked = false;
+            handler.removeCallbacks(forceHideCaptchaAfterPass);
+            captchaShown = false;
+            removeCaptchaHost();
             SearchService.stop(this);
             setSearchButtonState(false);
-            setMelted(false, true);
             return;
         }
         startSearch();
@@ -749,6 +771,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         }
         productLocked = false;
+        handler.removeCallbacks(forceHideCaptchaAfterPass);
         SearchService.saved(this).edit().remove("error").remove("result").apply();
         removeCaptchaHost();
         closeOverlay();
@@ -774,17 +797,26 @@ public class MainActivity extends Activity implements SearchService.Screen {
         HistoryStore.loadAndPrune(this);
         SearchEngine engine = SearchService.engine;
         if (!productLocked && engine != null && engine.waitingForHuman) {
+            handler.removeCallbacks(forceHideCaptchaAfterPass);
             if (!captchaShown) showCaptcha();
             captchaShown = true;
             return;
         }
         if (captchaShown) {
             captchaShown = false;
+            handler.removeCallbacks(forceHideCaptchaAfterPass);
             removeCaptchaHost();
             if (!productLocked) removeOverlay();
             if (engine != null && engine.web != null) {
+                try {
+                    engine.web.stopLoading();
+                    engine.web.setAlpha(0f);
+                    engine.web.setVisibility(View.GONE);
+                } catch (Exception ignored) {
+                }
                 SearchEngine.offscreen(engine.web);
             }
+            handler.postDelayed(forceHideCaptchaAfterPass, 2000L);
         }
         boolean searching = !productLocked && ((engine != null && engine.running) || searchActiveRed);
         setSearchButtonState(searching);
@@ -801,8 +833,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         String json = SearchService.saved(this).getString("result", null);
         if (json == null) {
-            if (!productLocked && overlay == null && captchaHost == null && historyOverlay == null && !searching) {
-                setMelted(false, true);
+            if (!productLocked && overlay == null && captchaHost == null && historyOverlay == null && !searching && melted) {
+                setMelted(false, false);
             }
             return;
         }
@@ -859,6 +891,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         SearchEngine.offscreen(engine.web);
         final WebView web = engine.web;
+        web.setVisibility(View.VISIBLE);
 
         FrameLayout host = new FrameLayout(this);
         host.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -909,23 +942,41 @@ public class MainActivity extends Activity implements SearchService.Screen {
         smokeAnimating = false;
         captchaMask = null;
         if (captchaHost == null) return;
-        View target = captchaHost;
+        ViewGroup target = (captchaHost instanceof ViewGroup) ? (ViewGroup) captchaHost : null;
         captchaHost = null;
-        target.animate().cancel();
-        root.removeView(target);
+        if (target != null) {
+            target.animate().cancel();
+            for (int i = 0; i < target.getChildCount(); i++) {
+                View ch = target.getChildAt(i);
+                ch.animate().cancel();
+                ch.setAlpha(0f);
+                ch.setVisibility(View.GONE);
+            }
+            SearchEngine engine = SearchService.engine;
+            if (engine != null && engine.web != null && engine.web.getParent() != null) {
+                ViewGroup parent = (ViewGroup) engine.web.getParent();
+                if (parent == target || parent.getParent() == target) {
+                    parent.removeView(engine.web);
+                    engine.web.setAlpha(0f);
+                    engine.web.setVisibility(View.GONE);
+                }
+            }
+            root.removeView(target);
+        }
     }
 
     private void dismiss() {
         SearchEngine engine = SearchService.engine;
         if (captchaShown && engine != null && engine.waitingForHuman) {
             captchaShown = false;
+            handler.removeCallbacks(forceHideCaptchaAfterPass);
             removeCaptchaHost();
             closeOverlay();
             SearchService.stop(this);
             setSearchButtonState(false);
-            setMelted(false, true);
             return;
         }
+        handler.removeCallbacks(forceHideCaptchaAfterPass);
         removeCaptchaHost();
         if (!productLocked) closeOverlay();
     }
