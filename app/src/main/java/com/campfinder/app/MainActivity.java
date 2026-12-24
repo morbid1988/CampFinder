@@ -65,11 +65,12 @@ import java.util.Random;
 public class MainActivity extends Activity implements SearchService.Screen {
 
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
-    private static final long TEN_MINUTES_MS = 10L * 60L * 1000L;
+    private static final long FIVE_MINUTES_MS = 5L * 60L * 1000L;
     private static final int INK = 0xFF0B1A24;
     private static final int NAVY_SUBTLE = 0xFF0F4C81;
     private static final int SPEC_BLUE = 0xFF0F4C81;
     private static final int ORANGE = 0xFFFF9A3D;
+    private static final int NEON_RED = 0xFFFF2442;
 
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
     private final int[] orderMaxValues = {1, 2, 3, 5};
@@ -87,7 +88,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
-    private Bitmap blurred, blurredNight;
+    private Bitmap blurred, blurredNight, orbBitmap;
     private ImageView nightBackground;
     private float nightLevel;
     private ValueAnimator dayNight;
@@ -97,6 +98,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private GradientDrawable searchGlass;
     private ValueAnimator glow;
     private float glowLevel;
+    private boolean searchActiveRed;
     private ImageView title;
     private float floatX, floatY, aimX, aimY;
     private ValueAnimator hover;
@@ -118,7 +120,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             if (engine != null && engine.running) {
                 refresh();
             }
-            handler.postDelayed(this, TEN_MINUTES_MS);
+            handler.postDelayed(this, FIVE_MINUTES_MS);
         }
     };
 
@@ -146,8 +148,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         SearchService.screen = this;
         captchaShown = false;
+        removeCaptchaHost();
         handler.removeCallbacks(periodicHistoryTick);
-        handler.postDelayed(periodicHistoryTick, TEN_MINUTES_MS);
+        handler.postDelayed(periodicHistoryTick, FIVE_MINUTES_MS);
         handler.post(this::refresh);
     }
 
@@ -173,14 +176,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
         @Override
         protected void onDraw(Canvas canvas) {
             if (glowLevel > 0.01f) {
+                int baseColor = searchActiveRed ? NEON_RED : ORANGE;
                 float x = getWidth() / 2f;
-                float y = getHeight() * 0.68f;
-                float radius = getWidth() * 0.3f;
-                int alpha = Math.round(230 * glowLevel) << 24;
+                float y = searchActiveRed ? getHeight() * 0.52f : getHeight() * 0.68f;
+                float radius = searchActiveRed ? getWidth() * 0.58f : getWidth() * 0.3f;
+                int alpha = Math.round((searchActiveRed ? 245 : 230) * glowLevel) << 24;
                 light.setShader(new RadialGradient(x, y, radius,
-                    alpha | (ORANGE & 0xFFFFFF), ORANGE & 0xFFFFFF, Shader.TileMode.CLAMP));
+                    alpha | (baseColor & 0xFFFFFF), baseColor & 0xFFFFFF, Shader.TileMode.CLAMP));
                 canvas.save();
-                canvas.scale(1, 0.24f, x, y);
+                canvas.scale(1, searchActiveRed ? 0.55f : 0.24f, x, y);
                 canvas.drawCircle(x, y, radius, light);
                 canvas.restore();
             }
@@ -201,6 +205,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         Bitmap nightPhoto = picture(R.drawable.forest_bg_night, 0xFF07121A);
         blurred = blur(photo);
         blurredNight = blur(nightPhoto);
+        orbBitmap = BitmapFactory.decodeResource(getResources(), R.drawable.camp_orb);
 
         root = new FrameLayout(this);
 
@@ -261,7 +266,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         searchButton.setBackground(searchGlass);
         searchButton.setElevation(dp(8));
         bouncy(searchButton);
-        searchButton.setOnClickListener(v -> startSearch());
+        searchButton.setOnClickListener(v -> toggleSearch());
         column.addView(searchButton, new LinearLayout.LayoutParams(-1, dp(60)));
 
         setContentView(root);
@@ -278,6 +283,60 @@ public class MainActivity extends Activity implements SearchService.Screen {
             title.setTranslationY(floatY + (float) Math.sin(phase) * dp(4));
         });
         hover.start();
+    }
+
+    private void setSearchButtonState(boolean searching) {
+        if (searchActiveRed == searching && searchButton != null) {
+            String expected = searching ? "در حال جستجو" : "جستجو";
+            if (expected.equals(searchButton.getText().toString())) return;
+        }
+        searchActiveRed = searching;
+        if (searchButton == null) return;
+
+        final String nextLabel = searching ? "در حال جستجو" : "جستجو";
+        searchButton.animate().cancel();
+        searchButton.animate()
+            .alpha(0.15f)
+            .scaleX(0.96f)
+            .scaleY(0.92f)
+            .setDuration(170)
+            .setInterpolator(new AccelerateDecelerateInterpolator())
+            .withEndAction(() -> {
+                searchButton.setText(nextLabel);
+                searchButton.setTextColor(searching ? 0xFFFFFFFF : INK);
+                if (searching) {
+                    searchGlass = glass(dp(30), 0xB8FF3B5C, 0x99C81438);
+                    searchGlass.setStroke(dp(2), 0xE6FF9EB0);
+                } else {
+                    searchGlass = glass(dp(30), 0xC8FFFFFF, 0x99F3F6F9);
+                    searchGlass.setStroke(dp(1), 0xB8FFFFFF);
+                }
+                searchButton.setBackground(searchGlass);
+                searchButton.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(260)
+                    .setInterpolator(new OvershootInterpolator(1.15f))
+                    .start();
+            })
+            .start();
+
+        setGlow(searching ? 1f : 0f);
+    }
+
+    private void toggleSearch() {
+        SearchEngine engine = SearchService.engine;
+        boolean currentlySearching = searchActiveRed || (engine != null && engine.running);
+        if (currentlySearching) {
+            vibrate(searchButton, 1);
+            productLocked = false;
+            SearchService.stop(this);
+            setSearchButtonState(false);
+            setMelted(false, true);
+            return;
+        }
+        startSearch();
     }
 
     private void openOrbHistoryPopup() {
@@ -308,7 +367,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         listContainer.setOrientation(LinearLayout.VERTICAL);
         listContainer.setPadding(dp(10), dp(10), dp(10), dp(14));
 
-        TextView header = text("آرشیو محصولات (هر ۱۰ دقیقه • حذف خودکار پس از ۷ روز)", 13);
+        TextView header = text("آرشیو محصولات (هر ۵ دقیقه • حذف خودکار پس از ۷ روز)", 13);
         header.setGravity(Gravity.CENTER);
         listContainer.addView(header);
 
@@ -349,9 +408,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         root.addView(host, new FrameLayout.LayoutParams(-1, -1));
 
-        float targetCenterX = root.getWidth() / 2f;
-        float targetCenterY = root.getHeight() / 2f;
-        float maxScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.3f;
+        final float targetCenterX = root.getWidth() / 2f;
+        final float targetCenterY = root.getHeight() / 2f;
+        final float maxScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.5f;
 
         final ImageView flyingOrb = new ImageView(this);
         flyingOrb.setImageResource(R.drawable.camp_orb);
@@ -361,20 +420,26 @@ public class MainActivity extends Activity implements SearchService.Screen {
         title.setAlpha(0f);
 
         ValueAnimator morph = ValueAnimator.ofFloat(0f, 1f);
-        morph.setDuration(720);
+        morph.setDuration(860);
         morph.setInterpolator(new AccelerateDecelerateInterpolator());
         morph.addUpdateListener(anim -> {
             float p = (Float) anim.getAnimatedValue();
-            float cx = orbHomeCenterX + (targetCenterX - orbHomeCenterX) * p;
-            float cy = orbHomeCenterY + (targetCenterY - orbHomeCenterY) * p;
-            float sc = 1f + (maxScale - 1f) * p;
+            float moveP = Math.min(1f, p / 0.42f);
+            float growP = p <= 0.35f ? 0f : (p - 0.35f) / 0.65f;
+            float smoothGrow = growP * growP * (3f - 2f * growP);
+
+            float cx = orbHomeCenterX + (targetCenterX - orbHomeCenterX) * moveP;
+            float cy = orbHomeCenterY + (targetCenterY - orbHomeCenterY) * moveP;
+            float sc = 1f + (maxScale - 1f) * smoothGrow;
+
             flyingOrb.setTranslationX(cx - orbHomeWidth / 2f);
             flyingOrb.setTranslationY(cy - orbHomeHeight / 2f);
             flyingOrb.setScaleX(sc);
             flyingOrb.setScaleY(sc);
-            flyingOrb.setAlpha(Math.max(0f, 1f - p * 1.15f));
-            mossBg.setHoleProgress(p);
-            mossBg.setAlpha(Math.min(1f, p * 1.25f));
+            flyingOrb.setAlpha(Math.max(0f, 1f - smoothGrow * 1.1f));
+
+            mossBg.setHoleProgress(smoothGrow);
+            mossBg.setAlpha(Math.min(1f, smoothGrow * 1.25f));
         });
         AnimatorSet set = new AnimatorSet();
         set.playTogether(morph);
@@ -393,15 +458,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
         LinearLayout card = new LinearLayout(this);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setGravity(Gravity.TOP);
         card.setBackground(glass(dp(18), 0xE6FFFFFF, 0xCCE6EBF0));
-        card.setPadding(dp(10), dp(10), dp(10), dp(10));
+        card.setPadding(dp(10), dp(10), dp(10), dp(12));
 
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(glass(dp(12), 0xFFFFFFFF, 0xFFE6ECF2));
         thumb.setClipToOutline(true);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(74), dp(74));
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(78), dp(78));
         thumbLp.setMarginEnd(dp(10));
         card.addView(thumb, thumbLp);
 
@@ -419,7 +484,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         TextView name = text(entry.title, 13);
-        name.setMaxLines(2);
+        name.setMaxLines(Integer.MAX_VALUE);
         info.addView(name);
 
         TextView meta = text("قیمت: " + entry.priceText + "  |  " + entry.formattedDate(), 11);
@@ -462,7 +527,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         float startCenterX = root.getWidth() / 2f;
         float startCenterY = root.getHeight() / 2f;
-        float startScale = Math.max(root.getWidth(), root.getHeight()) / (float) Math.max(1, orbHomeWidth) * 2.3f;
+        float startScale = Math.max(root.getWidth(), root.getHeight()) / (float) Math.max(1, orbHomeWidth) * 2.5f;
 
         final ImageView returningOrb = new ImageView(this);
         returningOrb.setImageResource(R.drawable.camp_orb);
@@ -476,13 +541,16 @@ public class MainActivity extends Activity implements SearchService.Screen {
         host.addView(returningOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
 
         ValueAnimator reverse = ValueAnimator.ofFloat(0f, 1f);
-        reverse.setDuration(720);
+        reverse.setDuration(820);
         reverse.setInterpolator(new AccelerateDecelerateInterpolator());
         reverse.addUpdateListener(anim -> {
             float p = (Float) anim.getAnimatedValue();
-            float inv = 1f - p;
-            float cx = startCenterX + (orbHomeCenterX - startCenterX) * p;
-            float cy = startCenterY + (orbHomeCenterY - startCenterY) * p;
+            float shrinkP = Math.min(1f, p / 0.65f);
+            float moveP = p <= 0.55f ? 0f : (p - 0.55f) / 0.45f;
+            float inv = 1f - shrinkP;
+
+            float cx = startCenterX + (orbHomeCenterX - startCenterX) * moveP;
+            float cy = startCenterY + (orbHomeCenterY - startCenterY) * moveP;
             float sc = 1f + (startScale - 1f) * inv;
 
             returningOrb.setTranslationX(cx - orbHomeWidth / 2f);
@@ -493,7 +561,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
             if (mossBg != null) {
                 mossBg.setHoleProgress(inv);
-                mossBg.setAlpha(Math.max(0f, 1f - p * 1.15f));
+                mossBg.setAlpha(Math.max(0f, 1f - shrinkP * 1.15f));
             }
         });
         reverse.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -507,7 +575,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 title.setAlpha(1f);
 
                 SearchEngine running = SearchService.engine;
-                if (!productLocked && (running == null || !running.running)) {
+                if (!productLocked && (running == null || !running.running) && !searchActiveRed) {
                     setMelted(false, true);
                 }
             }
@@ -539,7 +607,18 @@ public class MainActivity extends Activity implements SearchService.Screen {
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            if (blurred != null && !blurred.isRecycled()) {
+            if (orbBitmap != null && !orbBitmap.isRecycled()) {
+                float tileScale = dp(160) / (float) Math.max(1, orbBitmap.getWidth());
+                matrix.reset();
+                matrix.setScale(tileScale, tileScale);
+                BitmapShader orbShader = new BitmapShader(orbBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+                orbShader.setLocalMatrix(matrix);
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setShader(orbShader);
+                paint.setAlpha(245);
+                canvas.drawRect(0, 0, w, h, paint);
+            } else if (blurred != null && !blurred.isRecycled()) {
                 float scale = Math.max((float) w / blurred.getWidth(), (float) h / blurred.getHeight());
                 matrix.reset();
                 matrix.setScale(scale, scale);
@@ -548,14 +627,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 paint.reset();
                 paint.setAntiAlias(true);
                 paint.setShader(shader);
-                paint.setAlpha(235);
+                paint.setAlpha(240);
                 canvas.drawRect(0, 0, w, h, paint);
             }
 
             paint.reset();
             paint.setAntiAlias(true);
             paint.setShader(new LinearGradient(0, 0, 0, h,
-                new int[] {0xB82E4F33, 0x993D5E3A, 0xB8243E29}, null, Shader.TileMode.CLAMP));
+                new int[] {0xA6234D2A, 0x7A2F5E34, 0xB81B3820}, null, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
 
             float targetLeft = dp(22);
@@ -576,8 +655,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.reset();
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(12) * p);
-            paint.setColor(0xCC3B2A1E);
+            paint.setStrokeWidth(dp(16) * p);
+            paint.setColor(0xE62E4E28);
+            canvas.drawRoundRect(hole, dp(28), dp(28), paint);
+
+            paint.setStrokeWidth(dp(6) * p);
+            paint.setColor(0xCC4C3623);
             canvas.drawRoundRect(hole, dp(28), dp(28), paint);
         }
     }
@@ -675,7 +758,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             return;
         }
         SearchService.start(this, picked);
-        setGlow(1);
+        setSearchButtonState(true);
         setMelted(true, true);
     }
 
@@ -697,14 +780,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         if (captchaShown) {
             captchaShown = false;
+            removeCaptchaHost();
             if (!productLocked) removeOverlay();
-            if (captchaHost != null && !smokeAnimating) {
-                smokeOutCaptchaAndContinue();
-                return;
+            if (engine != null && engine.web != null) {
+                SearchEngine.offscreen(engine.web);
             }
         }
-        boolean searching = !productLocked && engine != null && engine.running;
-        setGlow(searching ? 1 : 0);
+        boolean searching = !productLocked && ((engine != null && engine.running) || searchActiveRed);
+        setSearchButtonState(searching);
         if (searching) setMelted(true, false);
 
         String error = SearchService.saved(this).getString("error", null);
@@ -734,9 +817,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
                     "محصول یافت‌شده با شرط «" + orderLabels[picked[2]] + "» (حداقل سفارش: " + p.moq + ") همخوانی ندارد.",
                     Toast.LENGTH_LONG).show();
                 if (engine != null && engine.running) {
-                    setGlow(1);
+                    setSearchButtonState(true);
                     setMelted(true, false);
                 } else {
+                    setSearchButtonState(false);
                     melted = false;
                     rainBackHomeViews();
                 }
@@ -754,7 +838,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
             productLocked = true;
             SearchService.stopAfterFound(this);
-            setGlow(0);
+            setSearchButtonState(false);
             new Thread(() -> {
                 final Bitmap image = Net.image(p.image);
                 handler.post(() -> {
@@ -831,30 +915,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         root.removeView(target);
     }
 
-    private void smokeOutCaptchaAndContinue() {
-        if (captchaHost == null) {
-            handler.post(this::refresh);
-            return;
-        }
-        smokeAnimating = true;
-        final View target = captchaHost;
-        captchaHost = null;
-        captchaMask = null;
-        vibrate(root, 2);
-        target.animate()
-            .alpha(0f)
-            .scaleX(1.06f)
-            .scaleY(1.06f)
-            .setDuration(220)
-            .setInterpolator(new AccelerateInterpolator(1.2f))
-            .withEndAction(() -> {
-                smokeAnimating = false;
-                root.removeView(target);
-                handler.post(this::refresh);
-            })
-            .start();
-    }
-
     private void dismiss() {
         SearchEngine engine = SearchService.engine;
         if (captchaShown && engine != null && engine.waitingForHuman) {
@@ -862,7 +922,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             removeCaptchaHost();
             closeOverlay();
             SearchService.stop(this);
-            setGlow(0);
+            setSearchButtonState(false);
             setMelted(false, true);
             return;
         }
@@ -873,7 +933,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void dismissLockedProductToHome() {
         productLocked = false;
         SearchService.unlockAndStop(this);
-        setGlow(0);
+        setSearchButtonState(false);
         if (overlay == null) {
             melted = false;
             rainBackHomeViews();
@@ -1024,7 +1084,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void rain(final Product p, final boolean closest) {
         productLocked = true;
         SearchService.stopAfterFound(this);
-        setGlow(0);
+        setSearchButtonState(false);
         vibrate(root, 2);
         setMelted(true, false);
         pouring = true;
@@ -1575,7 +1635,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 .setInterpolator(new AccelerateInterpolator()).start();
         }
         SearchEngine running = SearchService.engine;
-        if (!productLocked && (running == null || !running.running)) setMelted(false, true);
+        if (!productLocked && (running == null || !running.running) && !searchActiveRed) {
+            setMelted(false, true);
+        }
         old.animate().alpha(0).setDuration(280).withEndAction(() -> root.removeView(old)).start();
     }
 
@@ -1626,12 +1688,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
         } else if (captchaHost != null) {
             dismiss();
         } else if (productLocked && overlay != null) {
-            moveTaskToBack(true);
+            dismissLockedProductToHome();
         } else if (overlay != null) {
             dismiss();
-        } else if (melted && SearchService.engine != null && SearchService.engine.running) {
+        } else if (melted && (searchActiveRed || (SearchService.engine != null && SearchService.engine.running))) {
             SearchService.stop(this);
-            setGlow(0);
+            setSearchButtonState(false);
             setMelted(false, true);
         } else {
             super.onBackPressed();
@@ -1958,7 +2020,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 downY = e.getRawY();
             } else if (action == MotionEvent.ACTION_MOVE) {
                 float dy = e.getRawY() - downY;
-                if (productLocked && !edgeOnlySwipe) {
+                if (productLocked) {
                     setTranslationY(dy < 0 ? dy : dy * 0.25f);
                     float progress = Math.min(1f, Math.max(0f, -dy / dp(320)));
                     setScaleX(1f - progress * 0.1f);
@@ -1977,7 +2039,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 dragging = false;
                 if (gone) {
                     vibrate(this, 2);
-                    if (productLocked && !edgeOnlySwipe) dismissLockedProductToHome();
+                    if (productLocked) dismissLockedProductToHome();
                     else vaporize(this);
                 } else if (wasDragging) {
                     animate().translationY(0).scaleX(1f).scaleY(1f).setDuration(250).start();
