@@ -1,5 +1,6 @@
 package com.campfinder.app;
 
+import android.animation.AnimatorSet;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -64,6 +65,7 @@ import java.util.Random;
 public class MainActivity extends Activity implements SearchService.Screen {
 
     private static final String ALIBABA_APP = "com.alibaba.intl.android.apps.poseidon";
+    private static final long TEN_MINUTES_MS = 10L * 60L * 1000L;
     private static final int INK = 0xFF0B1A24;
     private static final int NAVY_SUBTLE = 0xFF0F4C81;
     private static final int SPEC_BLUE = 0xFF0F4C81;
@@ -89,21 +91,36 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private ImageView nightBackground;
     private float nightLevel;
     private ValueAnimator dayNight;
-    private FrameLayout root, overlay;
+    private FrameLayout root, overlay, historyOverlay;
     private LinearLayout column;
     private TextView searchButton;
     private GradientDrawable searchGlass;
     private ValueAnimator glow;
     private float glowLevel;
-    private View title;
+    private ImageView title;
     private float floatX, floatY, aimX, aimY;
     private ValueAnimator hover;
+
+    private float orbHomeCenterX, orbHomeCenterY;
+    private int orbHomeWidth, orbHomeHeight;
+    private boolean closingHistory;
 
     private boolean pouring;
     private View filters;
     private boolean melted;
     private boolean productLocked;
     private MeltView melting;
+
+    private final Runnable periodicHistoryTick = new Runnable() {
+        @Override
+        public void run() {
+            SearchEngine engine = SearchService.engine;
+            if (engine != null && engine.running) {
+                refresh();
+            }
+            handler.postDelayed(this, TEN_MINUTES_MS);
+        }
+    };
 
     private final SensorEventListener tilt = new SensorEventListener() {
         @Override
@@ -129,11 +146,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         SearchService.screen = this;
         captchaShown = false;
+        handler.removeCallbacks(periodicHistoryTick);
+        handler.postDelayed(periodicHistoryTick, TEN_MINUTES_MS);
         handler.post(this::refresh);
     }
 
     @Override
     protected void onPause() {
+        handler.removeCallbacks(periodicHistoryTick);
         SearchService.screen = null;
         releaseBrowser();
         removeCaptchaHost();
@@ -208,6 +228,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         LinearLayout.LayoutParams orbSize = new LinearLayout.LayoutParams(dp(170), dp(170));
         orbSize.gravity = Gravity.CENTER_HORIZONTAL;
         title.setLayoutParams(orbSize);
+        bouncy(title);
+        title.setOnClickListener(v -> openOrbHistoryPopup());
         column.addView(title);
         column.setClipChildren(false);
         column.setClipToPadding(false);
@@ -256,6 +278,308 @@ public class MainActivity extends Activity implements SearchService.Screen {
             title.setTranslationY(floatY + (float) Math.sin(phase) * dp(4));
         });
         hover.start();
+    }
+
+    private void openOrbHistoryPopup() {
+        if (historyOverlay != null || closingHistory) return;
+        vibrate(title, 1);
+        setMelted(true, true);
+
+        int[] orbLoc = new int[2];
+        int[] rootLoc = new int[2];
+        title.getLocationInWindow(orbLoc);
+        root.getLocationInWindow(rootLoc);
+        orbHomeWidth = Math.max(1, title.getWidth());
+        orbHomeHeight = Math.max(1, title.getHeight());
+        orbHomeCenterX = orbLoc[0] - rootLoc[0] + orbHomeWidth / 2f;
+        orbHomeCenterY = orbLoc[1] - rootLoc[1] + orbHomeHeight / 2f;
+
+        final FrameLayout host = new FrameLayout(this);
+        host.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        host.setElevation(dp(30));
+        historyOverlay = host;
+
+        final MossValleyView mossBg = new MossValleyView(this);
+        mossBg.setTag("mossBg");
+        mossBg.setAlpha(0f);
+        host.addView(mossBg, new FrameLayout.LayoutParams(-1, -1));
+
+        final LinearLayout listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        listContainer.setPadding(dp(10), dp(10), dp(10), dp(14));
+
+        TextView header = text("آرشیو محصولات (هر ۱۰ دقیقه • حذف خودکار پس از ۷ روز)", 13);
+        header.setGravity(Gravity.CENTER);
+        listContainer.addView(header);
+
+        List<HistoryStore.Entry> entries = HistoryStore.loadAndPrune(this);
+        if (entries.isEmpty()) {
+            listContainer.addView(text("هنوز محصولی در بازهٔ ۷ روز اخیر ثبت نشده است.", 14));
+        } else {
+            for (HistoryStore.Entry entry : entries) {
+                listContainer.addView(historyCard(entry));
+            }
+        }
+
+        final ScrollView scroll = new ScrollView(this);
+        scroll.setTag("historyScroll");
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setAlpha(0f);
+        scroll.addView(listContainer);
+
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -1);
+        scrollLp.setMargins(dp(30), dp(84), dp(30), dp(42));
+        host.addView(scroll, scrollLp);
+
+        final ImageView miniOrbClose = new ImageView(this);
+        miniOrbClose.setTag("miniOrbClose");
+        miniOrbClose.setImageResource(R.drawable.camp_orb);
+        miniOrbClose.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        miniOrbClose.setElevation(dp(36));
+        miniOrbClose.setAlpha(0f);
+        miniOrbClose.setScaleX(0.4f);
+        miniOrbClose.setScaleY(0.4f);
+        bouncy(miniOrbClose);
+        miniOrbClose.setOnClickListener(v -> closeOrbHistoryPopup());
+
+        FrameLayout.LayoutParams miniLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.START);
+        miniLp.topMargin = dp(44);
+        miniLp.setMarginStart(dp(30));
+        host.addView(miniOrbClose, miniLp);
+
+        root.addView(host, new FrameLayout.LayoutParams(-1, -1));
+
+        float targetCenterX = root.getWidth() / 2f;
+        float targetCenterY = root.getHeight() / 2f;
+        float maxScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.3f;
+
+        final ImageView flyingOrb = new ImageView(this);
+        flyingOrb.setImageResource(R.drawable.camp_orb);
+        flyingOrb.setTranslationX(orbHomeCenterX - orbHomeWidth / 2f);
+        flyingOrb.setTranslationY(orbHomeCenterY - orbHomeHeight / 2f);
+        host.addView(flyingOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
+        title.setAlpha(0f);
+
+        ValueAnimator morph = ValueAnimator.ofFloat(0f, 1f);
+        morph.setDuration(720);
+        morph.setInterpolator(new AccelerateDecelerateInterpolator());
+        morph.addUpdateListener(anim -> {
+            float p = (Float) anim.getAnimatedValue();
+            float cx = orbHomeCenterX + (targetCenterX - orbHomeCenterX) * p;
+            float cy = orbHomeCenterY + (targetCenterY - orbHomeCenterY) * p;
+            float sc = 1f + (maxScale - 1f) * p;
+            flyingOrb.setTranslationX(cx - orbHomeWidth / 2f);
+            flyingOrb.setTranslationY(cy - orbHomeHeight / 2f);
+            flyingOrb.setScaleX(sc);
+            flyingOrb.setScaleY(sc);
+            flyingOrb.setAlpha(Math.max(0f, 1f - p * 1.15f));
+            mossBg.setHoleProgress(p);
+            mossBg.setAlpha(Math.min(1f, p * 1.25f));
+        });
+        AnimatorSet set = new AnimatorSet();
+        set.playTogether(morph);
+        set.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                host.removeView(flyingOrb);
+                scroll.animate().alpha(1f).setDuration(260).start();
+                miniOrbClose.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280).start();
+            }
+        });
+        set.start();
+    }
+
+    private View historyCard(final HistoryStore.Entry entry) {
+        LinearLayout card = new LinearLayout(this);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(glass(dp(18), 0xE6FFFFFF, 0xCCE6EBF0));
+        card.setPadding(dp(10), dp(10), dp(10), dp(10));
+
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(glass(dp(12), 0xFFFFFFFF, 0xFFE6ECF2));
+        thumb.setClipToOutline(true);
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(74), dp(74));
+        thumbLp.setMarginEnd(dp(10));
+        card.addView(thumb, thumbLp);
+
+        if (entry.imageUrl != null && !entry.imageUrl.isEmpty()) {
+            new Thread(() -> {
+                final Bitmap bmp = Net.image(entry.imageUrl);
+                handler.post(() -> {
+                    if (!isFinishing() && bmp != null && !bmp.isRecycled()) {
+                        thumb.setImageBitmap(bmp);
+                    }
+                });
+            }).start();
+        }
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(entry.title, 13);
+        name.setMaxLines(2);
+        info.addView(name);
+
+        TextView meta = text("قیمت: " + entry.priceText + "  |  " + entry.formattedDate(), 11);
+        meta.setTextColor(NAVY_SUBTLE);
+        info.addView(meta);
+
+        TextView openBtn = new TextView(this);
+        openBtn.setText("مشاهده در علی‌بابا");
+        openBtn.setTextSize(12);
+        openBtn.setTextColor(INK);
+        openBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        openBtn.setGravity(Gravity.CENTER);
+        openBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        openBtn.setBackground(glass(dp(14), 0xFFFFB26B, 0xFFFF9A3D));
+        openBtn.setOnClickListener(v -> openProduct(entry.productUrl));
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(-2, -2);
+        btnLp.topMargin = dp(6);
+        info.addView(openBtn, btnLp);
+
+        card.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.topMargin = dp(8);
+        card.setLayoutParams(cardLp);
+        return card;
+    }
+
+    private void closeOrbHistoryPopup() {
+        if (historyOverlay == null || closingHistory) return;
+        closingHistory = true;
+        vibrate(title, 0);
+
+        final FrameLayout host = historyOverlay;
+        View scroll = host.findViewWithTag("historyScroll");
+        View miniOrb = host.findViewWithTag("miniOrbClose");
+        final MossValleyView mossBg = (MossValleyView) host.findViewWithTag("mossBg");
+
+        if (scroll != null) scroll.animate().alpha(0f).setDuration(180).start();
+        if (miniOrb != null) miniOrb.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(180).start();
+
+        float startCenterX = root.getWidth() / 2f;
+        float startCenterY = root.getHeight() / 2f;
+        float startScale = Math.max(root.getWidth(), root.getHeight()) / (float) Math.max(1, orbHomeWidth) * 2.3f;
+
+        final ImageView returningOrb = new ImageView(this);
+        returningOrb.setImageResource(R.drawable.camp_orb);
+        returningOrb.setPivotX(orbHomeWidth / 2f);
+        returningOrb.setPivotY(orbHomeHeight / 2f);
+        returningOrb.setTranslationX(startCenterX - orbHomeWidth / 2f);
+        returningOrb.setTranslationY(startCenterY - orbHomeHeight / 2f);
+        returningOrb.setScaleX(startScale);
+        returningOrb.setScaleY(startScale);
+        returningOrb.setAlpha(0.15f);
+        host.addView(returningOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
+
+        ValueAnimator reverse = ValueAnimator.ofFloat(0f, 1f);
+        reverse.setDuration(720);
+        reverse.setInterpolator(new AccelerateDecelerateInterpolator());
+        reverse.addUpdateListener(anim -> {
+            float p = (Float) anim.getAnimatedValue();
+            float inv = 1f - p;
+            float cx = startCenterX + (orbHomeCenterX - startCenterX) * p;
+            float cy = startCenterY + (orbHomeCenterY - startCenterY) * p;
+            float sc = 1f + (startScale - 1f) * inv;
+
+            returningOrb.setTranslationX(cx - orbHomeWidth / 2f);
+            returningOrb.setTranslationY(cy - orbHomeHeight / 2f);
+            returningOrb.setScaleX(sc);
+            returningOrb.setScaleY(sc);
+            returningOrb.setAlpha(Math.min(1f, 0.15f + p * 0.95f));
+
+            if (mossBg != null) {
+                mossBg.setHoleProgress(inv);
+                mossBg.setAlpha(Math.max(0f, 1f - p * 1.15f));
+            }
+        });
+        reverse.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                root.removeView(host);
+                historyOverlay = null;
+                closingHistory = false;
+                title.setTranslationX(floatX);
+                title.setTranslationY(floatY);
+                title.setAlpha(1f);
+
+                SearchEngine running = SearchService.engine;
+                if (!productLocked && (running == null || !running.running)) {
+                    setMelted(false, true);
+                }
+            }
+        });
+        reverse.start();
+    }
+
+    private class MossValleyView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix matrix = new Matrix();
+        private final RectF hole = new RectF();
+        private float holeProgress;
+
+        MossValleyView(Context context) {
+            super(context);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+            clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        }
+
+        void setHoleProgress(float progress) {
+            holeProgress = Math.max(0f, Math.min(1f, progress));
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            if (blurred != null && !blurred.isRecycled()) {
+                float scale = Math.max((float) w / blurred.getWidth(), (float) h / blurred.getHeight());
+                matrix.reset();
+                matrix.setScale(scale, scale);
+                BitmapShader shader = new BitmapShader(blurred, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                shader.setLocalMatrix(matrix);
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setShader(shader);
+                paint.setAlpha(235);
+                canvas.drawRect(0, 0, w, h, paint);
+            }
+
+            paint.reset();
+            paint.setAntiAlias(true);
+            paint.setShader(new LinearGradient(0, 0, 0, h,
+                new int[] {0xB82E4F33, 0x993D5E3A, 0xB8243E29}, null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+
+            float targetLeft = dp(22);
+            float targetTop = dp(52);
+            float targetRight = w - dp(22);
+            float targetBottom = h - dp(76);
+            float cx = w / 2f;
+            float cy = h / 2f;
+            float p = holeProgress;
+            hole.set(
+                cx - (cx - targetLeft) * p,
+                cy - (cy - targetTop) * p,
+                cx + (targetRight - cx) * p,
+                cy + (targetBottom - cy) * p
+            );
+            canvas.drawRoundRect(hole, dp(28), dp(28), clearPaint);
+
+            paint.reset();
+            paint.setAntiAlias(true);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(12) * p);
+            paint.setColor(0xCC3B2A1E);
+            canvas.drawRoundRect(hole, dp(28), dp(28), paint);
+        }
     }
 
     @Override
@@ -364,6 +688,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     @Override
     public void refresh() {
+        HistoryStore.loadAndPrune(this);
         SearchEngine engine = SearchService.engine;
         if (!productLocked && engine != null && engine.waitingForHuman) {
             if (!captchaShown) showCaptcha();
@@ -393,7 +718,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
         String json = SearchService.saved(this).getString("result", null);
         if (json == null) {
-            if (!productLocked && overlay == null && captchaHost == null && !searching) {
+            if (!productLocked && overlay == null && captchaHost == null && historyOverlay == null && !searching) {
                 setMelted(false, true);
             }
             return;
@@ -417,6 +742,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 }
                 return;
             }
+
+            HistoryStore.add(this, new HistoryStore.Entry(
+                p.url != null ? p.url : String.valueOf(System.currentTimeMillis()),
+                p.title != null && !p.title.trim().isEmpty() ? p.title.trim() : "محصول انتخاب‌شده",
+                p.price > 0 ? "$" + p.price : "نامشخص",
+                p.image != null ? p.image : "",
+                p.url != null ? p.url : "",
+                System.currentTimeMillis()
+            ));
 
             productLocked = true;
             SearchService.stopAfterFound(this);
@@ -1093,7 +1427,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void addDropdown(LinearLayout parent, final int slot, String label, final String[] items) {
-        parent.addView(text(label, 13));
+        TextView caption = text(label, 14);
+        caption.setTextColor(0xFF061018);
+        caption.setAlpha(0.94f);
+        caption.setShadowLayer(dp(2), 0, dp(1), 0x80FFFFFF);
+        parent.addView(caption);
+
         final TextView field = text(items[picked[slot]] + "  ▾", 16);
         field.setGravity(Gravity.CENTER_VERTICAL);
         field.setPadding(dp(14), 0, dp(14), 0);
@@ -1282,7 +1621,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     @Override
     public void onBackPressed() {
-        if (captchaHost != null) {
+        if (historyOverlay != null) {
+            closeOrbHistoryPopup();
+        } else if (captchaHost != null) {
             dismiss();
         } else if (productLocked && overlay != null) {
             moveTaskToBack(true);
@@ -1308,7 +1649,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     private void openProduct(String url) {
-        if (!isProductUrl(url)) return;
+        if (url == null || url.trim().isEmpty()) return;
         String clean = url.trim();
         if (clean.startsWith("//")) clean = "https:" + clean;
         try {
@@ -1501,7 +1842,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(shader);
-            paint.setAlpha(96);
+            paint.setAlpha(48);
             canvas.drawRoundRect(bounds, radius, radius, paint);
 
             if (nightLevel > 0 && blurredNight != null && !blurredNight.isRecycled()) {
@@ -1511,7 +1852,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 paint.setAntiAlias(true);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setShader(night);
-                paint.setAlpha(Math.round(96 * nightLevel));
+                paint.setAlpha(Math.round(48 * nightLevel));
                 canvas.drawRoundRect(bounds, radius, radius, paint);
             }
 
@@ -1519,7 +1860,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
-                new int[] {0x78FFFFFF, 0x48F2F6FA, 0x66E6ECF2}, null, Shader.TileMode.CLAMP));
+                new int[] {0xE8FFFFFF, 0xB8F7FAFC, 0xCCEBF1F5}, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(bounds, radius, radius, paint);
 
             insetGlow.set(bounds.left + dp(2), bounds.top + dp(2),
@@ -1528,10 +1869,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
             paint.setAntiAlias(true);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(2));
-            paint.setColor(0x448AD8FF);
+            paint.setColor(0x668AD8FF);
             canvas.drawRoundRect(insetGlow, Math.max(0, radius - dp(2)), Math.max(0, radius - dp(2)), paint);
 
-            paint.setColor(0xB8FFFFFF);
+            paint.setColor(0xE0FFFFFF);
             canvas.drawRoundRect(bounds, radius, radius, paint);
         }
     }
