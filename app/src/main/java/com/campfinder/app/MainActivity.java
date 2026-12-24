@@ -70,6 +70,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private static final int ORANGE = 0xFFFF9A3D;
 
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
+    private final int[] orderMaxValues = {1, 2, 3, 5};
     private final String[] markets = {
         "در بازار ایران وجود ندارد", "کمیاب است", "کارایی و قیمت کاملاً برتر"
     };
@@ -354,6 +355,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
         setMelted(true, true);
     }
 
+    private boolean matchesOrderFilter(int moq) {
+        if (moq <= 0) return false;
+        int idx = Math.max(0, Math.min(orderMaxValues.length - 1, picked[2]));
+        if (idx == 0) return moq == 1;
+        return moq <= orderMaxValues[idx];
+    }
+
     @Override
     public void refresh() {
         SearchEngine engine = SearchService.engine;
@@ -391,13 +399,28 @@ public class MainActivity extends Activity implements SearchService.Screen {
             return;
         }
         SearchService.saved(this).edit().remove("result").remove("error").apply();
-        productLocked = true;
-        SearchService.stopAfterFound(this);
-        setGlow(0);
         try {
             final JSONObject o = new JSONObject(json);
             final Product p = Product.fromJson(o);
             final boolean closest = o.optBoolean("closest");
+
+            if (!matchesOrderFilter(p.moq)) {
+                Toast.makeText(this,
+                    "محصول یافت‌شده با شرط «" + orderLabels[picked[2]] + "» (حداقل سفارش: " + p.moq + ") همخوانی ندارد.",
+                    Toast.LENGTH_LONG).show();
+                if (engine != null && engine.running) {
+                    setGlow(1);
+                    setMelted(true, false);
+                } else {
+                    melted = false;
+                    rainBackHomeViews();
+                }
+                return;
+            }
+
+            productLocked = true;
+            SearchService.stopAfterFound(this);
+            setGlow(0);
             new Thread(() -> {
                 final Bitmap image = Net.image(p.image);
                 handler.post(() -> {
