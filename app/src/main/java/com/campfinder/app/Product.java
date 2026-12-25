@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -62,6 +63,46 @@ public class Product {
         if (rating > 0) s += rating * 2;
         if (price > 0) s += Math.max(0, 50 - price) * 0.1;
         return s;
+    }
+
+    /** Hybrid Score (0..100): 35% trust/rating, 30% innovation, 20% luxury/polish, 15% price/MOQ fit. */
+    public double hybridScore(double maxPrice, int orderMax, int classIndex) {
+        double trust = rating > 0 ? Math.min(1.0, rating / 5.0) * 0.60 : 0.35;
+        if (gold) trust += 0.18;
+        if (years > 0) trust += Math.min(0.22, years / 20.0);
+        trust = Math.min(1.0, trust);
+
+        String hay = ((title != null ? title : "") + " " + (specs != null ? specs : "")).toLowerCase(Locale.ROOT);
+        double innovation = 0.45;
+        if (hay.matches(".*(modular|smart|multi.?function|foldable|magnetic|rechargeable|portable|ultra|pro|wireless|auto).*")) {
+            innovation += 0.40;
+        }
+        if (hay.matches(".*(cable|case|generic|plain|basic|simple|holder|strap).*")) {
+            innovation -= 0.30;
+        }
+        innovation = Math.max(0.0, Math.min(1.0, innovation));
+
+        double polish = 0.25;
+        int imgCount = images.size() > 0 ? images.size() : (image != null && !image.isEmpty() ? 1 : 0);
+        polish += Math.min(0.35, imgCount * 0.10);
+        if (specs != null && specs.length() > 24) polish += 0.25;
+        if (pack != null && !pack.isEmpty()) polish += 0.15;
+        polish = Math.min(1.0, polish);
+
+        boolean orderOk = orderMax <= 1 ? (moq == 1) : (moq > 0 && moq <= orderMax);
+        double fit = orderOk ? 0.65 : 0.15;
+        if (price > 0 && maxPrice > 0) {
+            double ratio = Math.min(1.0, price / maxPrice);
+            fit += (1.0 - Math.abs(ratio - 0.55)) * 0.35;
+        }
+        fit = Math.max(0.0, Math.min(1.0, fit));
+
+        double bonus = 0.0;
+        if (classIndex == 0) bonus = polish * 0.08 + trust * 0.07;
+        else if (classIndex == 1) bonus = innovation * 0.12;
+        else bonus = Math.min(0.12, imgCount * 0.03 + (hay.contains("led") || hay.contains("display") ? 0.04 : 0.0));
+
+        return Math.max(0.0, Math.min(100.0, (trust * 0.35 + innovation * 0.30 + polish * 0.20 + fit * 0.15 + bonus) * 100.0));
     }
 
     private static double cleanDouble(double value) {
