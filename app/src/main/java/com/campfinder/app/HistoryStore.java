@@ -34,13 +34,21 @@ public class HistoryStore {
         public final boolean goldSupplier;
         public final String packageInfo;
         public final boolean starred;
+        public final double hybridScore;
 
         public Entry(String id, String title, String priceText, String imageUrl, String productUrl, long foundAtMillis) {
-            this(id, title, priceText, imageUrl, productUrl, foundAtMillis, "", -1, false, "", false);
+            this(id, title, priceText, imageUrl, productUrl, foundAtMillis, "", -1, false, "", false, -1.0);
         }
 
         public Entry(String id, String title, String priceText, String imageUrl, String productUrl, long foundAtMillis,
                      String moqText, int supplierYears, boolean goldSupplier, String packageInfo, boolean starred) {
+            this(id, title, priceText, imageUrl, productUrl, foundAtMillis,
+                moqText, supplierYears, goldSupplier, packageInfo, starred, -1.0);
+        }
+
+        public Entry(String id, String title, String priceText, String imageUrl, String productUrl, long foundAtMillis,
+                     String moqText, int supplierYears, boolean goldSupplier, String packageInfo, boolean starred,
+                     double hybridScore) {
             this.id = id != null ? id : "";
             this.title = (title != null && !title.trim().isEmpty()) ? title.trim() : "محصول";
             this.priceText = (priceText != null && !priceText.trim().isEmpty()) ? priceText.trim() : "نامشخص";
@@ -52,11 +60,17 @@ public class HistoryStore {
             this.goldSupplier = goldSupplier;
             this.packageInfo = packageInfo != null ? packageInfo.trim() : "";
             this.starred = starred;
+            this.hybridScore = (Double.isNaN(hybridScore) || Double.isInfinite(hybridScore)) ? -1.0 : hybridScore;
         }
 
         public Entry withStarred(boolean nextStarred) {
             return new Entry(id, title, priceText, imageUrl, productUrl, foundAtMillis,
-                moqText, supplierYears, goldSupplier, packageInfo, nextStarred);
+                moqText, supplierYears, goldSupplier, packageInfo, nextStarred, hybridScore);
+        }
+
+        public Entry withHybridScore(double score) {
+            return new Entry(id, title, priceText, imageUrl, productUrl, foundAtMillis,
+                moqText, supplierYears, goldSupplier, packageInfo, starred, score);
         }
 
         public double numericPrice() {
@@ -83,6 +97,7 @@ public class HistoryStore {
             o.put("goldSupplier", goldSupplier);
             o.put("packageInfo", packageInfo);
             o.put("starred", starred);
+            o.put("hybridScore", hybridScore);
             return o;
         }
 
@@ -101,7 +116,8 @@ public class HistoryStore {
                 o.optInt("supplierYears", -1),
                 o.optBoolean("goldSupplier", false),
                 o.optString("packageInfo", ""),
-                o.optBoolean("starred", false)
+                o.optBoolean("starred", false),
+                o.optDouble("hybridScore", -1.0)
             );
         }
 
@@ -185,6 +201,19 @@ public class HistoryStore {
             }
             return Long.compare(b.foundAtMillis, a.foundAtMillis);
         });
+        return list;
+    }
+
+    public static synchronized List<Entry> loadTopScored(Context ctx, int limit) {
+        List<Entry> list = new ArrayList<>(loadAndPrune(ctx));
+        Collections.sort(list, (a, b) -> {
+            int cmp = Double.compare(b.hybridScore, a.hybridScore);
+            if (cmp != 0) return cmp;
+            return Long.compare(b.foundAtMillis, a.foundAtMillis);
+        });
+        if (limit > 0 && list.size() > limit) {
+            return new ArrayList<>(list.subList(0, limit));
+        }
         return list;
     }
 
