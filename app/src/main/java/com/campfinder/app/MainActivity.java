@@ -1589,31 +1589,22 @@ public class MainActivity extends Activity implements SearchService.Screen {
     }
 
     /**
-     * Cascading droplet dropdown anchored right beneath the tapped field,
-     * leaving the home filter menu completely fixed and stationary.
+     * Centered, symmetrically padded cascading droplet popup that keeps the home
+     * filter menu stationary while items drop in one by one.
      */
     private void openDropdown(final int slot, final TextView field, final String[] items) {
         vibrate(field, 0);
         closeDropdownPopup(false);
 
-        int[] fieldLoc = new int[2];
-        int[] rootLoc = new int[2];
-        field.getLocationInWindow(fieldLoc);
-        root.getLocationInWindow(rootLoc);
-
-        int left = fieldLoc[0] - rootLoc[0];
-        int top = fieldLoc[1] - rootLoc[1] + field.getHeight() + dp(6);
-        int width = Math.max(dp(160), field.getWidth());
-        int maxHeight = Math.max(dp(140), root.getHeight() - top - dp(72));
-
         final FrameLayout backdrop = new FrameLayout(this);
         backdrop.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        backdrop.setBackgroundColor(0x18000000);
         backdrop.setElevation(dp(22));
         backdrop.setOnClickListener(v -> closeDropdownPopup(true));
         dropdownOverlay = backdrop;
 
         final GlassLayout sheet = new GlassLayout(this);
-        sheet.setPadding(dp(10), dp(9), dp(14), dp(9));
+        sheet.setPadding(dp(12), dp(12), dp(12), dp(12));
         sheet.setElevation(dp(24));
         sheet.setClipChildren(true);
         sheet.setClipToOutline(true);
@@ -1626,18 +1617,18 @@ public class MainActivity extends Activity implements SearchService.Screen {
             final int index = i;
             TextView option = new TextView(this);
             option.setText(items[i] + (i == picked[slot] ? "  ✓" : ""));
-            option.setTextSize(14.5f);
+            option.setTextSize(15);
             option.setTextColor(INK);
             option.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             apply3dTextStyle(option, false);
-            option.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            option.setPadding(dp(14), dp(10), dp(20), dp(10));
+            option.setGravity(Gravity.CENTER);
+            option.setPadding(dp(16), dp(11), dp(16), dp(11));
             option.setBackground(i == picked[slot]
-                ? glass(dp(16), 0xD9FFC089, 0xC4FF9A3D)
-                : glass(dp(16), 0xD9FFFFFF, 0xB8E6ECF0));
+                ? glass(dp(18), 0xE6FFC089, 0xCCFF9A3D)
+                : glass(dp(18), 0xE6FFFFFF, 0xCCE6EBF0));
 
             option.setAlpha(0f);
-            option.setTranslationY(-dp(26));
+            option.setTranslationY(-dp(28));
             option.setScaleY(0.84f);
 
             option.setOnClickListener(v -> {
@@ -1648,7 +1639,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             });
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            if (i > 0) lp.topMargin = dp(5);
+            if (i > 0) lp.topMargin = dp(6);
             list.addView(option, lp);
             droplets.add(option);
         }
@@ -1656,24 +1647,23 @@ public class MainActivity extends Activity implements SearchService.Screen {
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToOutline(true);
-        scroll.addView(list);
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         sheet.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
-        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(width, Math.min(maxHeight, dp(290)));
-        sheetLp.leftMargin = left;
-        sheetLp.topMargin = top;
-        sheet.setPivotX(width * 0.5f);
-        sheet.setPivotY(0f);
+        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        sheetLp.setMargins(dp(20), dp(48), dp(20), dp(48));
         sheet.setAlpha(0f);
-        sheet.setTranslationY(-dp(8));
+        sheet.setScaleX(0.95f);
+        sheet.setScaleY(0.95f);
 
         backdrop.addView(sheet, sheetLp);
         root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
 
         sheet.animate()
             .alpha(1f)
-            .translationY(0f)
-            .setDuration(190)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(180)
             .setInterpolator(new AccelerateDecelerateInterpolator())
             .start();
 
