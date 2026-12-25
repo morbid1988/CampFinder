@@ -5,6 +5,8 @@ import android.content.res.AssetFileDescriptor;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.ViewGroup;
@@ -12,8 +14,12 @@ import android.widget.FrameLayout;
 
 final class LiveWallpaperBackdrop extends FrameLayout {
 
+    private static final int LOOP_START_MS = 5000;
+    private static final int LOOP_END_MS = 10000;
+
     private final Channel dayChannel;
     private final Channel nightChannel;
+    private final Handler loopHandler = new Handler(Looper.getMainLooper());
     private boolean resumed;
     private float nightLevel;
 
@@ -34,21 +40,34 @@ final class LiveWallpaperBackdrop extends FrameLayout {
     }
 
     private void applyNightAlpha() {
-        nightChannel.view.setAlpha(nightLevel);
-        dayChannel.view.setAlpha(1f - nightLevel * 0.85f);
-        dayChannel.view.setVisibility(nightLevel >= 0.999f ? INVISIBLE : VISIBLE);
-        nightChannel.view.setVisibility(nightLevel <= 0.001f ? INVISIBLE : VISIBLE);
+        boolean isNight = nightLevel >= 0.5f;
+        nightChannel.view.setVisibility(isNight ? VISIBLE : INVISIBLE);
+        dayChannel.view.setVisibility(isNight ? INVISIBLE : VISIBLE);
+        nightChannel.view.setAlpha(isNight ? 1f : 0f);
+        dayChannel.view.setAlpha(isNight ? 0f : 1f);
     }
 
     private void syncPlaybackState() {
+        loopHandler.removeCallbacks(loopWatcher);
         if (nightLevel >= 0.5f) {
-            nightChannel.resume();
             dayChannel.pause();
+            nightChannel.resume();
         } else {
-            dayChannel.resume();
             nightChannel.pause();
+            dayChannel.resume();
         }
+        loopHandler.postDelayed(loopWatcher, 120L);
     }
+
+    private final Runnable loopWatcher = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) return;
+            Channel active = nightLevel >= 0.5f ? nightChannel : dayChannel;
+            active.enforceWindow();
+            loopHandler.postDelayed(this, 120L);
+        }
+    };
 
     void onHostResume() {
         resumed = true;
@@ -58,12 +77,14 @@ final class LiveWallpaperBackdrop extends FrameLayout {
 
     void onHostPause() {
         resumed = false;
+        loopHandler.removeCallbacks(loopWatcher);
         dayChannel.pause();
         nightChannel.pause();
     }
 
     void onHostDestroy() {
         resumed = false;
+        loopHandler.removeCallbacks(loopWatcher);
         dayChannel.release();
         nightChannel.release();
     }
@@ -128,6 +149,7 @@ final class LiveWallpaperBackdrop extends FrameLayout {
                 mp.setOnPreparedListener(p -> {
                     prepared = true;
                     updateMatrix();
+                    seekToStart(p);
                     if (resumed) syncPlaybackState();
                 });
                 mp.prepareAsync();
@@ -142,9 +164,37 @@ final class LiveWallpaperBackdrop extends FrameLayout {
             }
         }
 
+        private void seekToStart(MediaPlayer mp) {
+            try {
+                int dur = mp.getDuration();
+                int target = dur > LOOP_START_MS ? LOOP_START_MS : 0;
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    mp.seekTo(target, MediaPlayer.SEEK_CLOSEST);
+                } else {
+                    mp.seekTo(target);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        void enforceWindow() {
+            if (player == null || !prepared) return;
+            try {
+                int dur = player.getDuration();
+                if (dur <= LOOP_START_MS) return;
+                int pos = player.getCurrentPosition();
+                int end = Math.min(LOOP_END_MS, dur);
+                if (pos >= end || pos < LOOP_START_MS - 180) {
+                    seekToStart(player);
+                }
+            } catch (IllegalStateException ignored) {
+            }
+        }
+
         void resume() {
             if (player == null || !prepared) return;
             try {
+                enforceWindow();
                 if (!player.isPlaying()) player.start();
             } catch (IllegalStateException ignored) {
             }
