@@ -84,15 +84,18 @@ class SearchEngine {
         + "brand:kv['Brand Name']||attr(/^brand( name)?:?$/i),specs:specs.join('\\n'),"
         + "ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};})()";
 
+    /** Targeted cleanup only for known overlays/banners without touching products or media. */
     private static final String CLEAN_POST_CAPTCHA_JS = "(function(){"
-        + "document.querySelectorAll('video,iframe,[class*=banner i],[class*=promo i],[class*=ad i],[class*=video i],[data-spm*=video]').forEach(function(el){"
-        + "  try{el.remove();}catch(e){}"
+        + "var sel='[class*=\"cookie-banner\" i],[class*=\"gdpr\" i],[id*=\"cookie\" i],"
+        + "[class*=\"download-app\" i],[class*=\"app-banner\" i],[data-role=\"app-banner\"]';"
+        + "document.querySelectorAll(sel).forEach(function(el){"
+        + "  try{el.style.setProperty('display','none','important');}catch(e){}"
         + "});"
         + "})()";
 
     private static final String GOOGLE_JS = "(function(){if(window.__old)return null;var out=[],seen={};"
         + "document.querySelectorAll('a[href^=\"http\"]').forEach(function(a){var h=a.hostname;"
-        + "if(/google|gstatic|youtube|digikala|torob|alibaba|instagram/.test(h)||seen[h]||!a.querySelector('h3'))return;"
+        + "if(/google|gstatic|youtube|alibaba|instagram/.test(h)||seen[h]||!a.querySelector('h3'))return;"
         + "seen[h]=1;out.push(a.href);});return out.slice(0,6);})()";
 
     /** JavaScript function that returns the visible slider of Alibaba's human check, or null. */
@@ -130,7 +133,7 @@ class SearchEngine {
         "چادر و سرپناه", "کیسه خواب و زیرانداز", "کوله‌پشتی", "پخت‌وپز و اجاق", "ظروف و قمقمه",
         "روشنایی و چراغ", "لباس و کفش کوهنوردی", "ابزار و چاقو", "مبلمان کمپ", "ایمنی و کمک‌های اولیه"
     };
-    static final int[] PRICES = {1, 2, 3, 5, 8, 10, 15, 20, 30, 50};
+    static final int[] PRICES = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
     static final int[] ORDERS = {1, 2, 3, 5};
 
     private final Context appContext;
@@ -292,13 +295,12 @@ class SearchEngine {
                     watchHuman(id, resume, 0);
                     return;
                 }
-                if (clearLooks < 3) {
+                if (clearLooks < 2) {
                     watchHuman(id, resume, clearLooks + 1);
                     return;
                 }
                 waitingForHuman = false;
                 try {
-                    web.stopLoading();
                     web.evaluateJavascript(CLEAN_POST_CAPTCHA_JS, null);
                 } catch (Exception ignored) {
                 }
@@ -307,15 +309,18 @@ class SearchEngine {
                 listener.onCaptchaPassed();
                 resume.run();
             });
-        }, 1500);
+        }, 1200);
     }
 
     private void loadRound(int id, int round) {
         if (id != run || !running) return;
-        String words = WORDS[picked[0]];
+        int catIdx = Math.max(0, Math.min(WORDS.length - 1, picked[0]));
+        int priceIdx = Math.max(0, Math.min(PRICES.length - 1, picked[1]));
+        int orderIdx = Math.max(0, Math.min(ORDERS.length - 1, picked[2]));
+        String words = WORDS[catIdx];
         if (round == 0) words = "premium multifunctional " + words;
         String url = "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(words)
-            + "&pricet=" + PRICES[picked[1]] + "&moqt=" + ORDERS[picked[2]];
+            + "&pricet=" + PRICES[priceIdx] + "&moqt=" + ORDERS[orderIdx];
         if (round == 2) url += "&page=2";
         load(web, url);
         pollList(id, round, 0);
@@ -386,7 +391,8 @@ class SearchEngine {
 
     int misses(Product p) {
         int count = 0;
-        if (!(p.price > 0 && p.price <= PRICES[picked[1]])) count++;
+        int priceIdx = Math.max(0, Math.min(PRICES.length - 1, picked[1]));
+        if (!(p.price > 0 && p.price <= PRICES[priceIdx])) count++;
         int orderIdx = Math.max(0, Math.min(ORDERS.length - 1, picked[2]));
         boolean orderOk = orderIdx == 0 ? (p.moq == 1) : (p.moq > 0 && p.moq <= ORDERS[orderIdx]);
         if (!orderOk) count++;
@@ -490,7 +496,7 @@ class SearchEngine {
                 boolean shops = !p.unchecked.contains("دیجی‌کالا") && !p.unchecked.contains("ترب");
                 if (marketChoice == 0 && !p.links.isEmpty()) {
                     inspect(id, index + 1);
-                } else if (marketChoice == 1 && (p.links.isEmpty() || p.links.size() > 2)) {
+                } else if (marketChoice == 1 && p.links.size() > 3) {
                     inspect(id, index + 1);
                 } else if (shops) {
                     deliver(p, closest);
