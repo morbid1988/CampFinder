@@ -13,6 +13,8 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class HistoryStore {
 
@@ -27,14 +29,45 @@ public class HistoryStore {
         public final String imageUrl;
         public final String productUrl;
         public final long foundAtMillis;
+        public final String moqText;
+        public final int supplierYears;
+        public final boolean goldSupplier;
+        public final String packageInfo;
+        public final boolean starred;
 
         public Entry(String id, String title, String priceText, String imageUrl, String productUrl, long foundAtMillis) {
+            this(id, title, priceText, imageUrl, productUrl, foundAtMillis, "", -1, false, "", false);
+        }
+
+        public Entry(String id, String title, String priceText, String imageUrl, String productUrl, long foundAtMillis,
+                     String moqText, int supplierYears, boolean goldSupplier, String packageInfo, boolean starred) {
             this.id = id != null ? id : "";
             this.title = (title != null && !title.trim().isEmpty()) ? title.trim() : "محصول";
             this.priceText = (priceText != null && !priceText.trim().isEmpty()) ? priceText.trim() : "نامشخص";
             this.imageUrl = imageUrl != null ? imageUrl.trim() : "";
             this.productUrl = productUrl != null ? productUrl.trim() : "";
             this.foundAtMillis = foundAtMillis;
+            this.moqText = moqText != null ? moqText.trim() : "";
+            this.supplierYears = supplierYears;
+            this.goldSupplier = goldSupplier;
+            this.packageInfo = packageInfo != null ? packageInfo.trim() : "";
+            this.starred = starred;
+        }
+
+        public Entry withStarred(boolean nextStarred) {
+            return new Entry(id, title, priceText, imageUrl, productUrl, foundAtMillis,
+                moqText, supplierYears, goldSupplier, packageInfo, nextStarred);
+        }
+
+        public double numericPrice() {
+            if (priceText == null) return Double.MAX_VALUE;
+            Matcher m = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)").matcher(priceText);
+            if (!m.find()) return Double.MAX_VALUE;
+            try {
+                return Double.parseDouble(m.group(1));
+            } catch (Exception ignored) {
+                return Double.MAX_VALUE;
+            }
         }
 
         public JSONObject toJson() throws Exception {
@@ -45,6 +78,11 @@ public class HistoryStore {
             o.put("imageUrl", imageUrl);
             o.put("productUrl", productUrl);
             o.put("foundAtMillis", foundAtMillis);
+            o.put("moqText", moqText);
+            o.put("supplierYears", supplierYears);
+            o.put("goldSupplier", goldSupplier);
+            o.put("packageInfo", packageInfo);
+            o.put("starred", starred);
             return o;
         }
 
@@ -58,7 +96,12 @@ public class HistoryStore {
                 o.optString("priceText", "نامشخص"),
                 o.optString("imageUrl", ""),
                 o.optString("productUrl", ""),
-                o.optLong("foundAtMillis", 0L)
+                o.optLong("foundAtMillis", 0L),
+                o.optString("moqText", ""),
+                o.optInt("supplierYears", -1),
+                o.optBoolean("goldSupplier", false),
+                o.optString("packageInfo", ""),
+                o.optBoolean("starred", false)
             );
         }
 
@@ -66,6 +109,27 @@ public class HistoryStore {
             if (foundAtMillis <= 0L) return "نامشخص";
             SimpleDateFormat fmt = new SimpleDateFormat("yyyy/MM/dd - HH:mm", Locale.US);
             return fmt.format(new Date(foundAtMillis));
+        }
+
+        public String relativeTimeText() {
+            if (foundAtMillis <= 0L) return "نامشخص";
+            long diff = Math.max(0L, System.currentTimeMillis() - foundAtMillis);
+            long mins = diff / (60L * 1000L);
+            if (mins < 1) return "همین الان";
+            if (mins < 60) return mins + " دقیقه پیش";
+            long hours = mins / 60L;
+            if (hours < 24) return hours + " ساعت پیش";
+            long days = hours / 24L;
+            return days + " روز پیش";
+        }
+
+        public String remainingDaysText() {
+            if (starred) return "ستاره‌دار (دائمی)";
+            if (foundAtMillis <= 0L) return "";
+            long elapsed = Math.max(0L, System.currentTimeMillis() - foundAtMillis);
+            long remMs = Math.max(0L, ONE_WEEK_MS - elapsed);
+            long days = Math.max(1L, (long) Math.ceil(remMs / (24.0 * 60.0 * 60.0 * 1000.0)));
+            return days + " روز تا حذف";
         }
     }
 
@@ -93,7 +157,7 @@ public class HistoryStore {
                     continue;
                 }
                 Entry e = Entry.fromJson(obj);
-                boolean expired = e.foundAtMillis <= 0L || (now - e.foundAtMillis) >= ONE_WEEK_MS;
+                boolean expired = !e.starred && (e.foundAtMillis <= 0L || (now - e.foundAtMillis) >= ONE_WEEK_MS);
                 if (!expired) {
                     valid.add(e);
                 } else {
@@ -111,24 +175,70 @@ public class HistoryStore {
         return valid;
     }
 
+    public static synchronized List<Entry> loadSorted(Context ctx, boolean cheapestFirst) {
+        List<Entry> list = loadAndPrune(ctx);
+        Collections.sort(list, (a, b) -> {
+            if (a.starred != b.starred) return a.starred ? -1 : 1;
+            if (cheapestFirst) {
+                int cmp = Double.compare(a.numericPrice(), b.numericPrice());
+                if (cmp != 0) return cmp;
+            }
+            return Long.compare(b.foundAtMillis, a.foundAtMillis);
+        });
+        return list;
+    }
+
     public static synchronized void add(Context ctx, Entry entry) {
         if (entry == null) return;
         List<Entry> current = loadAndPrune(ctx);
-        List<Entry> updated = new ArrayList<>();
-        updated.add(entry);
-
+        boolean keepStarred = false;
         String entryNormUrl = normalizeUrl(entry.productUrl);
+
+        List<Entry> updated = new ArrayList<>();
         Iterator<Entry> it = current.iterator();
         while (it.hasNext()) {
             Entry e = it.next();
             boolean sameId = !entry.id.isEmpty() && entry.id.equals(e.id);
             boolean sameUrl = !entryNormUrl.isEmpty() && entryNormUrl.equals(normalizeUrl(e.productUrl));
-            if (!sameId && !sameUrl) {
+            if (sameId || sameUrl) {
+                if (e.starred) keepStarred = true;
+            } else {
                 updated.add(e);
             }
         }
 
+        Entry merged = (keepStarred && !entry.starred) ? entry.withStarred(true) : entry;
+        updated.add(merged);
+
         Collections.sort(updated, (a, b) -> Long.compare(b.foundAtMillis, a.foundAtMillis));
+        saveAll(ctx, updated);
+    }
+
+    public static synchronized boolean toggleStar(Context ctx, String id) {
+        if (id == null || id.isEmpty()) return false;
+        List<Entry> list = loadAndPrune(ctx);
+        boolean nowStarred = false;
+        List<Entry> updated = new ArrayList<>(list.size());
+        for (Entry e : list) {
+            if (id.equals(e.id)) {
+                Entry next = e.withStarred(!e.starred);
+                nowStarred = next.starred;
+                updated.add(next);
+            } else {
+                updated.add(e);
+            }
+        }
+        saveAll(ctx, updated);
+        return nowStarred;
+    }
+
+    public static synchronized void remove(Context ctx, String id) {
+        if (id == null || id.isEmpty()) return;
+        List<Entry> list = loadAndPrune(ctx);
+        List<Entry> updated = new ArrayList<>();
+        for (Entry e : list) {
+            if (!id.equals(e.id)) updated.add(e);
+        }
         saveAll(ctx, updated);
     }
 
