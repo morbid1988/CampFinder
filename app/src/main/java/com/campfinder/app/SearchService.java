@@ -17,13 +17,11 @@ import android.os.PowerManager;
 
 import org.json.JSONObject;
 
-/** Keeps the search and 5-minute history cycle alive while the app is open or in multitasking. */
+/** Runs product search in a foreground service and stops cleanly once a result or error occurs. */
 public class SearchService extends Service implements SearchEngine.Listener {
     interface Screen {
         void refresh();
     }
-
-    private static final long FIVE_MINUTES_MS = 5L * 60L * 1000L;
 
     static Screen screen;
     static SearchEngine engine;
@@ -34,30 +32,13 @@ public class SearchService extends Service implements SearchEngine.Listener {
     private final Handler scheduler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
 
-    private final Runnable periodicHistoryRunnable = new Runnable() {
-        @Override
-        public void run() {
-            HistoryStore.loadAndPrune(SearchService.this);
-            if (!continuousHistoryEnabled || lastPicked == null) return;
-
-            if (engine == null || !engine.running) {
-                resultFound = false;
-                saved(SearchService.this).edit().remove("error").remove("result").apply();
-                engine = new SearchEngine(SearchService.this, SearchService.this);
-                acquireWakeLock();
-                engine.start(lastPicked);
-            }
-            scheduler.postDelayed(this, FIVE_MINUTES_MS);
-        }
-    };
-
     static SharedPreferences saved(Context c) {
         return c.getSharedPreferences("search", MODE_PRIVATE);
     }
 
     static void start(Context c, int[] picked) {
         resultFound = false;
-        continuousHistoryEnabled = true;
+        continuousHistoryEnabled = false;
         lastPicked = picked != null ? picked.clone() : null;
         saved(c).edit().clear().apply();
 
@@ -79,7 +60,8 @@ public class SearchService extends Service implements SearchEngine.Listener {
     }
 
     static void stopAfterFound(Context c) {
-        stopInternal(c, !continuousHistoryEnabled, false);
+        continuousHistoryEnabled = false;
+        stopInternal(c, true, false);
     }
 
     private static void stopInternal(Context c, boolean stopServiceIntent, boolean clearSaved) {
@@ -144,7 +126,6 @@ public class SearchService extends Service implements SearchEngine.Listener {
         int[] picked = intent == null ? null : intent.getIntArrayExtra("picked");
         if (picked != null) {
             lastPicked = picked.clone();
-            continuousHistoryEnabled = true;
         } else if (lastPicked == null) {
             continuousHistoryEnabled = false;
             stopForeground(true);
@@ -162,15 +143,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
         if (nm != null) nm.cancel(2);
 
         engine.start(lastPicked);
-        scheduleNextHistoryTick();
         return START_NOT_STICKY;
-    }
-
-    private void scheduleNextHistoryTick() {
-        scheduler.removeCallbacks(periodicHistoryRunnable);
-        if (continuousHistoryEnabled) {
-            scheduler.postDelayed(periodicHistoryRunnable, FIVE_MINUTES_MS);
-        }
     }
 
     private void acquireWakeLock() {
@@ -231,11 +204,16 @@ public class SearchService extends Service implements SearchEngine.Listener {
     @Override
     public void onFound(Product p, boolean closest) {
         resultFound = true;
+        continuousHistoryEnabled = false;
         try {
             JSONObject o = p.toJson().put("closest", closest);
             saved(this).edit().putString("result", o.toString()).remove("error").apply();
         } catch (Exception ignored) {
         }
+
+        String moqText = p.moq > 0 ? p.moq + " عدد" : "";
+        String packInfo = (p.pack != null && !p.pack.isEmpty() ? p.pack : (p.side > 0 ? p.side + " cm" : ""))
+            + (p.weight > 0 ? " • " + p.weight + " kg" : "");
 
         HistoryStore.add(this, new HistoryStore.Entry(
             p.url != null ? p.url : String.valueOf(System.currentTimeMillis()),
@@ -243,7 +221,12 @@ public class SearchService extends Service implements SearchEngine.Listener {
             p.price > 0 ? "$" + p.price : "نامشخص",
             p.image != null ? p.image : "",
             p.url != null ? p.url : "",
-            System.currentTimeMillis()
+            System.currentTimeMillis(),
+            moqText,
+            p.years,
+            p.gold,
+            packInfo,
+            false
         ));
 
         SearchEngine current = engine;
@@ -260,21 +243,18 @@ public class SearchService extends Service implements SearchEngine.Listener {
         tell();
         release();
 
-        if (!continuousHistoryEnabled) {
-            if (Build.VERSION.SDK_INT >= 24) {
-                stopForeground(STOP_FOREGROUND_REMOVE);
-            } else {
-                stopForeground(true);
-            }
-            stopSelf();
+        if (Build.VERSION.SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
         } else {
-            scheduleNextHistoryTick();
+            stopForeground(true);
         }
+        stopSelf();
     }
 
     @Override
     public void onFail(String message) {
         if (resultFound) return;
+        continuousHistoryEnabled = false;
         saved(this).edit().putString("error", message).apply();
         finish(message);
     }
@@ -283,17 +263,13 @@ public class SearchService extends Service implements SearchEngine.Listener {
         if (screen == null) alert(text);
         tell();
         release();
-        if (!continuousHistoryEnabled) {
-            scheduler.removeCallbacksAndMessages(null);
-            if (Build.VERSION.SDK_INT >= 24) {
-                stopForeground(STOP_FOREGROUND_REMOVE);
-            } else {
-                stopForeground(true);
-            }
-            stopSelf();
+        scheduler.removeCallbacksAndMessages(null);
+        if (Build.VERSION.SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
         } else {
-            scheduleNextHistoryTick();
+            stopForeground(true);
         }
+        stopSelf();
     }
 
     private void release() {
