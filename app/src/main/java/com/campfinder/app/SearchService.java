@@ -17,6 +17,8 @@ import android.os.PowerManager;
 
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /** Runs product search in a foreground service and stops cleanly once a result or error occurs. */
 public class SearchService extends Service implements SearchEngine.Listener {
     interface Screen {
@@ -39,10 +41,12 @@ public class SearchService extends Service implements SearchEngine.Listener {
     static void start(Context c, int[] picked) {
         resultFound = false;
         continuousHistoryEnabled = false;
-        lastPicked = picked != null ? picked.clone() : null;
-        saved(c).edit().clear().apply();
+        if (picked != null) {
+            lastPicked = picked.clone();
+        }
+        saved(c).edit().remove("error").remove("result").apply();
 
-        Intent intent = new Intent(c, SearchService.class).putExtra("picked", picked);
+        Intent intent = new Intent(c, SearchService.class).putExtra("picked", lastPicked);
         if (Build.VERSION.SDK_INT >= 26) {
             c.startForegroundService(intent);
         } else {
@@ -52,6 +56,7 @@ public class SearchService extends Service implements SearchEngine.Listener {
 
     static void stop(Context c) {
         continuousHistoryEnabled = false;
+        lastPicked = null;
         stopInternal(c, true, true);
     }
 
@@ -255,12 +260,15 @@ public class SearchService extends Service implements SearchEngine.Listener {
     public void onFail(String message) {
         if (resultFound) return;
         continuousHistoryEnabled = false;
-        saved(this).edit().putString("error", message).apply();
-        finish(message);
+        String safeMsg = message != null ? message : "خطای موقت در جستجو";
+        saved(this).edit().putString("error", safeMsg).apply();
+        boolean isCaptcha = safeMsg.toLowerCase(Locale.ROOT).contains("captcha")
+            || safeMsg.contains("کپچا");
+        finish(isCaptcha ? null : safeMsg);
     }
 
     private void finish(String text) {
-        if (screen == null) alert(text);
+        if (screen == null && text != null && !text.isEmpty()) alert(text);
         tell();
         release();
         scheduler.removeCallbacksAndMessages(null);
