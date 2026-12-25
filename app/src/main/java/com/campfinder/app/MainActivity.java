@@ -337,7 +337,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         hover.start();
     }
 
-    /** Embossed 3D depth for Persian labels and buttons. */
     private void apply3dTextStyle(TextView view, boolean darkBg) {
         if (view == null) return;
         float r = Math.max(1.5f, dp(1.4f));
@@ -346,7 +345,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         view.setShadowLayer(r, 0f, dy, shadowColor);
     }
 
-    /** Brighter, whiter glassy search button without losing translucency. */
     private GradientDrawable searchGlassDrawable(boolean searching) {
         GradientDrawable d = searching
             ? glass(dp(22), 0x94FF5A70, 0x73D91E3A)
@@ -428,36 +426,33 @@ public class MainActivity extends Activity implements SearchService.Screen {
         final FrameLayout host = new FrameLayout(this);
         host.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         host.setElevation(dp(30));
+        host.setOnClickListener(v -> closeOrbHistoryPopup());
         historyOverlay = host;
+
+        int screenH = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int compactSheetHeight = Math.min(dp(490), Math.max(dp(360), (int) (screenH * 0.62f)));
 
         final FrameLayout glassSheet = new FrameLayout(this);
         glassSheet.setTag("glassSheet");
+        glassSheet.setClickable(true);
+        glassSheet.setClipChildren(true);
+        glassSheet.setClipToOutline(true);
         glassSheet.setBackground(glass(dp(28), 0xFAFFFFFF, 0xF2F2F6FA));
         glassSheet.setElevation(dp(24));
         glassSheet.setAlpha(0f);
         glassSheet.setScaleX(0.3f);
         glassSheet.setScaleY(0.3f);
         glassSheet.setPivotX(orbHomeCenterX - dp(16));
-        glassSheet.setPivotY(orbHomeCenterY - dp(32));
+        glassSheet.setPivotY(orbHomeCenterY - dp(100));
 
-        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, -1);
-        sheetLp.setMargins(dp(16), dp(32), dp(16), dp(26));
+        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, compactSheetHeight, Gravity.CENTER);
+        sheetLp.setMargins(dp(18), dp(24), dp(18), dp(24));
         host.addView(glassSheet, sheetLp);
 
-        final LinearLayout listContainer = new LinearLayout(this);
-        listContainer.setOrientation(LinearLayout.VERTICAL);
-        listContainer.setPadding(dp(12), dp(14), dp(12), dp(16));
-        populateHistoryContent(listContainer);
-
-        final ScrollView scroll = new ScrollView(this);
-        scroll.setTag("historyScroll");
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.setAlpha(0f);
-        scroll.addView(listContainer);
-
-        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -1);
-        scrollLp.topMargin = dp(44);
-        glassSheet.addView(scroll, scrollLp);
+        final LinearLayout headerBar = new LinearLayout(this);
+        headerBar.setOrientation(LinearLayout.HORIZONTAL);
+        headerBar.setGravity(Gravity.CENTER_VERTICAL);
+        headerBar.setPadding(dp(14), dp(10), dp(14), dp(6));
 
         final ImageView miniOrbClose = new ImageView(this);
         miniOrbClose.setTag("miniOrbClose");
@@ -467,11 +462,48 @@ public class MainActivity extends Activity implements SearchService.Screen {
         miniOrbClose.setAlpha(0f);
         bouncy(miniOrbClose);
         miniOrbClose.setOnClickListener(v -> closeOrbHistoryPopup());
+        headerBar.addView(miniOrbClose, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
-        FrameLayout.LayoutParams miniLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.START);
-        miniLp.topMargin = dp(10);
-        miniLp.setMarginStart(dp(12));
-        glassSheet.addView(miniOrbClose, miniLp);
+        TextView header = text("آرشیو محصولات", 14.5f);
+        header.setGravity(Gravity.CENTER);
+        header.setTextColor(INK);
+        headerBar.addView(header, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final TextView favBtn = new TextView(this);
+        favBtn.setText("☆");
+        favBtn.setTextSize(17);
+        favBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        favBtn.setTextColor(INK);
+        apply3dTextStyle(favBtn, false);
+        favBtn.setGravity(Gravity.CENTER);
+        favBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        favBtn.setBackground(glass(dp(14), 0xE6FFFFFF, 0xCCDCE3EA));
+        bouncy(favBtn);
+        headerBar.addView(favBtn, new LinearLayout.LayoutParams(dp(38), dp(32)));
+
+        glassSheet.addView(headerBar, new FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP));
+
+        final WheelHistoryView wheel = new WheelHistoryView(this);
+        wheel.setTag("historyWheel");
+        wheel.setAlpha(0f);
+        wheel.setPadding(dp(10), 0, dp(10), 0);
+
+        favBtn.setOnClickListener(v -> {
+            vibrate(favBtn, 0);
+            favoritesOnly = !favoritesOnly;
+            favBtn.setText(favoritesOnly ? "★" : "☆");
+            favBtn.setBackground(favoritesOnly
+                ? glass(dp(14), 0xFFFFC089, 0xFFFF9A3D)
+                : glass(dp(14), 0xE6FFFFFF, 0xCCDCE3EA));
+            populateWheelHistory(wheel);
+        });
+
+        populateWheelHistory(wheel);
+
+        FrameLayout.LayoutParams wheelLp = new FrameLayout.LayoutParams(-1, -1);
+        wheelLp.topMargin = dp(52);
+        wheelLp.bottomMargin = dp(10);
+        glassSheet.addView(wheel, wheelLp);
 
         root.addView(host, new FrameLayout.LayoutParams(-1, -1));
 
@@ -484,9 +516,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
         host.addView(expandingOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
         title.setAlpha(0f);
 
-        float expandScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.5f;
+        float expandScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.1f;
         ValueAnimator grow = ValueAnimator.ofFloat(0f, 1f);
-        grow.setDuration(460);
+        grow.setDuration(420);
         grow.setInterpolator(new AccelerateDecelerateInterpolator());
         grow.addUpdateListener(anim -> {
             float p = (Float) anim.getAnimatedValue();
@@ -507,43 +539,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 glassSheet.setAlpha(1f);
                 glassSheet.setScaleX(1f);
                 glassSheet.setScaleY(1f);
-                scroll.animate().alpha(1f).setDuration(200).start();
+                wheel.animate().alpha(1f).setDuration(200).start();
                 miniOrbClose.animate().alpha(1f).setDuration(200).start();
             }
         });
         grow.start();
     }
 
-    private void populateHistoryContent(final LinearLayout container) {
-        container.removeAllViews();
-
-        TextView header = text("آرشیو محصولات", 15);
-        header.setGravity(Gravity.CENTER);
-        header.setTextColor(INK);
-        container.addView(header);
-
-        TextView favBtn = new TextView(this);
-        favBtn.setText(favoritesOnly ? "★ علاقه‌مندی‌ها (همه)" : "☆ علاقه‌مندی‌ها");
-        favBtn.setTextSize(12);
-        favBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        favBtn.setTextColor(INK);
-        apply3dTextStyle(favBtn, false);
-        favBtn.setGravity(Gravity.CENTER);
-        favBtn.setPadding(dp(16), dp(6), dp(16), dp(6));
-        favBtn.setBackground(favoritesOnly
-            ? glass(dp(16), 0xFFFFC089, 0xFFFF9A3D)
-            : glass(dp(16), 0xE6FFFFFF, 0xCCDCE3EA));
-        bouncy(favBtn);
-        favBtn.setOnClickListener(v -> {
-            vibrate(favBtn, 0);
-            favoritesOnly = !favoritesOnly;
-            populateHistoryContent(container);
-        });
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(-2, -2);
-        favLp.gravity = Gravity.CENTER_HORIZONTAL;
-        favLp.topMargin = dp(6);
-        favLp.bottomMargin = dp(6);
-        container.addView(favBtn, favLp);
+    private void populateWheelHistory(final WheelHistoryView wheel) {
+        wheel.clearCards();
 
         List<HistoryStore.Entry> all = HistoryStore.loadSorted(this, false);
         List<HistoryStore.Entry> entries = new ArrayList<>();
@@ -558,28 +562,30 @@ public class MainActivity extends Activity implements SearchService.Screen {
             empty.setGravity(Gravity.CENTER);
             empty.setTextColor(NAVY_SUBTLE);
             empty.setPadding(dp(8), dp(24), dp(8), dp(12));
-            container.addView(empty);
-        } else {
-            for (HistoryStore.Entry entry : entries) {
-                container.addView(historyCard(entry, container));
-            }
+            wheel.setEmptyView(empty);
+            return;
         }
+
+        for (HistoryStore.Entry entry : entries) {
+            wheel.addCard(historyCard(entry, wheel));
+        }
+        wheel.snapToIndex(0, false);
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private View historyCard(final HistoryStore.Entry entry, final LinearLayout container) {
+    private View historyCard(final HistoryStore.Entry entry, final WheelHistoryView wheel) {
         final LinearLayout card = new LinearLayout(this);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.TOP);
         card.setBackground(glass(dp(18), 0xFFFFFFFF, 0xFFE9EEF3));
-        card.setPadding(dp(10), dp(10), dp(10), dp(11));
+        card.setPadding(dp(10), dp(9), dp(10), dp(9));
 
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(glass(dp(12), 0xFFFFFFFF, 0xFFE6ECF2));
         thumb.setClipToOutline(true);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(70), dp(70));
         thumbLp.setMarginEnd(dp(10));
         card.addView(thumb, thumbLp);
 
@@ -603,17 +609,17 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         TextView name = new TextView(this);
         name.setText(entry.title);
-        name.setTextSize(13);
+        name.setTextSize(12.5f);
         name.setTextColor(INK);
         name.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         apply3dTextStyle(name, false);
-        name.setMaxLines(2);
+        name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         topRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView starBtn = new TextView(this);
         starBtn.setText(entry.starred ? "★" : "☆");
-        starBtn.setTextSize(20);
+        starBtn.setTextSize(18);
         starBtn.setTextColor(entry.starred ? ORANGE : 0xFF8A99A4);
         apply3dTextStyle(starBtn, false);
         starBtn.setPadding(dp(6), 0, dp(2), 0);
@@ -621,7 +627,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         starBtn.setOnClickListener(v -> {
             vibrate(starBtn, 0);
             HistoryStore.toggleStar(this, entry.id);
-            populateHistoryContent(container);
+            populateWheelHistory(wheel);
         });
         topRow.addView(starBtn);
         info.addView(topRow);
@@ -630,73 +636,59 @@ public class MainActivity extends Activity implements SearchService.Screen {
         if (!entry.moqText.isEmpty()) priceLine += "  •  حداقل: " + entry.moqText;
         TextView priceView = new TextView(this);
         priceView.setText(priceLine);
-        priceView.setTextSize(14);
+        priceView.setTextSize(13);
         priceView.setTextColor(PRICE_GREEN);
         priceView.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         apply3dTextStyle(priceView, false);
-        priceView.setPadding(0, dp(3), 0, 0);
+        priceView.setPadding(0, dp(2), 0, 0);
         info.addView(priceView);
 
-        StringBuilder supplier = new StringBuilder();
-        if (entry.supplierYears > 0) supplier.append(entry.supplierYears).append(" سال سابقه");
+        StringBuilder meta = new StringBuilder();
+        if (entry.supplierYears > 0) meta.append(entry.supplierYears).append(" سال");
         if (entry.goldSupplier) {
-            if (supplier.length() > 0) supplier.append("  •  ");
-            supplier.append("Gold");
+            if (meta.length() > 0) meta.append(" • ");
+            meta.append("Gold");
         }
-        if (supplier.length() > 0) {
-            TextView supView = new TextView(this);
-            supView.setText(supplier.toString());
-            supView.setTextSize(11);
-            supView.setTextColor(entry.goldSupplier ? GOLD_COLOR : NAVY_SUBTLE);
-            supView.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-            apply3dTextStyle(supView, false);
-            supView.setPadding(0, dp(2), 0, 0);
-            info.addView(supView);
-        }
-
         if (!entry.packageInfo.isEmpty()) {
-            TextView packView = new TextView(this);
-            packView.setText("بسته: \u200E" + entry.packageInfo);
-            packView.setTextSize(11);
-            packView.setTextColor(0xFF425461);
-            apply3dTextStyle(packView, false);
-            packView.setPadding(0, dp(1), 0, 0);
-            info.addView(packView);
+            if (meta.length() > 0) meta.append(" • ");
+            meta.append(entry.packageInfo);
         }
-
-        TextView timeView = new TextView(this);
-        String rem = entry.remainingDaysText();
-        timeView.setText(entry.relativeTimeText() + (rem.isEmpty() ? "" : "  •  " + rem));
-        timeView.setTextSize(10);
-        timeView.setTextColor(entry.starred ? ORANGE : 0xFF5D6F7B);
-        apply3dTextStyle(timeView, false);
-        timeView.setPadding(0, dp(2), 0, dp(6));
-        info.addView(timeView);
+        if (meta.length() > 0) {
+            TextView metaView = new TextView(this);
+            metaView.setText(meta.toString());
+            metaView.setTextSize(10.5f);
+            metaView.setTextColor(0xFF425461);
+            metaView.setMaxLines(1);
+            metaView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            apply3dTextStyle(metaView, false);
+            metaView.setPadding(0, dp(1), 0, dp(4));
+            info.addView(metaView);
+        }
 
         LinearLayout actionsRow = new LinearLayout(this);
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
 
         TextView viewProdBtn = new TextView(this);
         viewProdBtn.setText("مشاهده محصول");
-        viewProdBtn.setTextSize(11.5f);
+        viewProdBtn.setTextSize(11f);
         viewProdBtn.setTextColor(INK);
         viewProdBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         apply3dTextStyle(viewProdBtn, false);
         viewProdBtn.setGravity(Gravity.CENTER);
-        viewProdBtn.setPadding(dp(11), dp(6), dp(11), dp(6));
-        viewProdBtn.setBackground(glass(dp(13), 0xFFFFB26B, 0xFFFF9A3D));
+        viewProdBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        viewProdBtn.setBackground(glass(dp(12), 0xFFFFB26B, 0xFFFF9A3D));
         viewProdBtn.setOnClickListener(v -> openArchiveProductModal(entry));
         actionsRow.addView(viewProdBtn);
 
         TextView openBtn = new TextView(this);
         openBtn.setText("علی‌بابا");
-        openBtn.setTextSize(11.5f);
+        openBtn.setTextSize(11f);
         openBtn.setTextColor(INK);
         openBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         apply3dTextStyle(openBtn, false);
         openBtn.setGravity(Gravity.CENTER);
-        openBtn.setPadding(dp(11), dp(6), dp(11), dp(6));
-        openBtn.setBackground(glass(dp(13), 0xFFEFF4F8, 0xFFD9E3EC));
+        openBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        openBtn.setBackground(glass(dp(12), 0xFFEFF4F8, 0xFFD9E3EC));
         openBtn.setOnClickListener(v -> openProduct(entry.productUrl));
         LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(-2, -2);
         openLp.setMarginStart(dp(6));
@@ -706,40 +698,288 @@ public class MainActivity extends Activity implements SearchService.Screen {
         card.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final float[] downX = {0f};
-        final boolean[] swiping = {false};
+        final float[] downY = {0f};
+        final boolean[] swipingH = {false};
         card.setOnTouchListener((v, e) -> {
             int act = e.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
                 downX[0] = e.getRawX();
-                swiping[0] = false;
+                downY[0] = e.getRawY();
+                swipingH[0] = false;
             } else if (act == MotionEvent.ACTION_MOVE) {
                 float dx = e.getRawX() - downX[0];
-                if (Math.abs(dx) > dp(24)) {
-                    swiping[0] = true;
+                float dy = e.getRawY() - downY[0];
+                if (Math.abs(dx) > dp(28) && Math.abs(dx) > Math.abs(dy) * 1.6f) {
+                    swipingH[0] = true;
                     card.setTranslationX(dx);
-                    card.setAlpha(Math.max(0.25f, 1f - Math.abs(dx) / dp(280)));
+                    card.setAlpha(Math.max(0.25f, 1f - Math.abs(dx) / dp(260)));
                 }
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                 float dx = e.getRawX() - downX[0];
-                if (swiping[0] && Math.abs(dx) > dp(120)) {
+                if (swipingH[0] && Math.abs(dx) > dp(115)) {
                     vibrate(card, 1);
-                    float targetX = dx > 0 ? dp(400) : -dp(400);
-                    card.animate().translationX(targetX).alpha(0f).setDuration(220)
+                    float targetX = dx > 0 ? dp(360) : -dp(360);
+                    card.animate().translationX(targetX).alpha(0f).setDuration(200)
                         .withEndAction(() -> {
                             HistoryStore.remove(this, entry.id);
-                            populateHistoryContent(container);
+                            populateWheelHistory(wheel);
                         }).start();
                     return true;
                 }
-                card.animate().translationX(0f).alpha(1f).setDuration(180).start();
+                card.animate().translationX(0f).alpha(1f).setDuration(160).start();
             }
             return false;
         });
 
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
-        cardLp.topMargin = dp(8);
-        card.setLayoutParams(cardLp);
         return card;
+    }
+
+    /** Combination-lock style vertical selector wheel with top/bottom fade and center snap. */
+    private class WheelHistoryView extends ViewGroup {
+        private final List<View> cards = new ArrayList<>();
+        private View emptyView;
+        private int itemHeight;
+        private float scrollY;
+        private float minScroll;
+        private float maxScroll;
+        private int lastSnappedIndex = -1;
+
+        private float downY;
+        private float lastY;
+        private boolean dragging;
+        private VelocityTracker velocity;
+        private ValueAnimator settleAnim;
+
+        private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint centerGuidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        WheelHistoryView(Context context) {
+            super(context);
+            itemHeight = dp(118);
+            setClipChildren(true);
+            setClipToPadding(true);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+            centerGuidePaint.setStyle(Paint.Style.STROKE);
+            centerGuidePaint.setStrokeWidth(dp(1.2f));
+            centerGuidePaint.setColor(0x33FF9A3D);
+        }
+
+        void clearCards() {
+            stopSettle();
+            removeAllViews();
+            cards.clear();
+            emptyView = null;
+            scrollY = 0f;
+            lastSnappedIndex = -1;
+        }
+
+        void setEmptyView(View view) {
+            clearCards();
+            emptyView = view;
+            addView(view, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            requestLayout();
+        }
+
+        void addCard(View card) {
+            cards.add(card);
+            addView(card, new LayoutParams(LayoutParams.MATCH_PARENT, itemHeight));
+        }
+
+        void snapToIndex(int index, boolean animate) {
+            if (cards.isEmpty()) return;
+            int clamped = Math.max(0, Math.min(cards.size() - 1, index));
+            float target = clamped * itemHeight;
+            if (!animate) {
+                stopSettle();
+                scrollY = target;
+                lastSnappedIndex = clamped;
+                layoutCards();
+                return;
+            }
+            animateScrollTo(target, 280);
+        }
+
+        private void stopSettle() {
+            if (settleAnim != null) {
+                settleAnim.cancel();
+                settleAnim = null;
+            }
+        }
+
+        private void animateScrollTo(float target, long duration) {
+            stopSettle();
+            float clampedTarget = Math.max(minScroll, Math.min(maxScroll, target));
+            settleAnim = ValueAnimator.ofFloat(scrollY, clampedTarget);
+            settleAnim.setDuration(duration);
+            settleAnim.setInterpolator(new OvershootInterpolator(0.85f));
+            settleAnim.addUpdateListener(anim -> {
+                scrollY = (Float) anim.getAnimatedValue();
+                layoutCards();
+                int nearest = Math.round(scrollY / itemHeight);
+                if (nearest != lastSnappedIndex && nearest >= 0 && nearest < cards.size()) {
+                    lastSnappedIndex = nearest;
+                    vibrate(this, 0);
+                }
+            });
+            settleAnim.start();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            int h = MeasureSpec.getSize(heightMeasureSpec);
+            setMeasuredDimension(w, h);
+
+            int childW = Math.max(0, w - getPaddingLeft() - getPaddingRight());
+            for (int i = 0; i < cards.size(); i++) {
+                View c = cards.get(i);
+                int cSpec = MeasureSpec.makeMeasureSpec(itemHeight - dp(8), MeasureSpec.EXACTLY);
+                c.measure(MeasureSpec.makeMeasureSpec(childW, MeasureSpec.EXACTLY), cSpec);
+            }
+            if (emptyView != null) {
+                emptyView.measure(
+                    MeasureSpec.makeMeasureSpec(childW, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST)
+                );
+            }
+
+            minScroll = 0f;
+            maxScroll = Math.max(0f, (cards.size() - 1) * itemHeight);
+            scrollY = Math.max(minScroll, Math.min(maxScroll, scrollY));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            if (emptyView != null) {
+                int eh = emptyView.getMeasuredHeight();
+                int top = (getHeight() - eh) / 2;
+                emptyView.layout(getPaddingLeft(), top, getWidth() - getPaddingRight(), top + eh);
+                return;
+            }
+            layoutCards();
+        }
+
+        private void layoutCards() {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0 || cards.isEmpty()) return;
+
+            float centerY = h * 0.5f;
+            int childW = Math.max(0, w - getPaddingLeft() - getPaddingRight());
+            int cardH = itemHeight - dp(8);
+            float halfBand = itemHeight * 1.45f;
+
+            for (int i = 0; i < cards.size(); i++) {
+                View c = cards.get(i);
+                float cardCenter = centerY + (i * itemHeight - scrollY);
+                float dist = Math.abs(cardCenter - centerY);
+                float ratio = Math.min(1f, dist / Math.max(1f, halfBand));
+
+                float scale = 1f - 0.14f * ratio;
+                float alpha = Math.max(0.08f, 1f - 0.86f * ratio);
+                float rotX = ((cardCenter - centerY) / Math.max(1f, halfBand)) * -18f;
+
+                int left = getPaddingLeft();
+                int top = Math.round(cardCenter - cardH * 0.5f);
+                c.layout(left, top, left + childW, top + cardH);
+                c.setPivotX(childW * 0.5f);
+                c.setPivotY(cardH * 0.5f);
+                c.setScaleX(scale);
+                c.setScaleY(scale);
+                c.setAlpha(alpha);
+                c.setRotationX(rotX);
+                c.setTranslationZ(dist < itemHeight * 0.55f ? dp(6) : 0f);
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            int save = canvas.saveLayer(0, 0, w, h, null);
+            super.dispatchDraw(canvas);
+
+            float fadeH = Math.min(h * 0.28f, dp(72));
+            fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            fadePaint.setShader(new LinearGradient(
+                0f, 0f, 0f, h,
+                new int[] {0x00FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF},
+                new float[] {0f, fadeH / h, 1f - (fadeH / h), 1f},
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawRect(0f, 0f, w, h, fadePaint);
+            fadePaint.setXfermode(null);
+            canvas.restoreToCount(save);
+
+            if (!cards.isEmpty()) {
+                float top = (h - itemHeight) * 0.5f;
+                RectF guide = new RectF(getPaddingLeft() + dp(2), top + dp(4), w - getPaddingRight() - dp(2), top + itemHeight - dp(4));
+                canvas.drawRoundRect(guide, dp(18), dp(18), centerGuidePaint);
+            }
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (cards.isEmpty()) return false;
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                stopSettle();
+                downY = e.getRawY();
+                lastY = downY;
+                dragging = false;
+                if (velocity == null) velocity = VelocityTracker.obtain();
+                velocity.clear();
+                velocity.addMovement(e);
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                float dy = Math.abs(e.getRawY() - downY);
+                if (dy > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                    dragging = true;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (cards.isEmpty()) return false;
+            if (velocity == null) velocity = VelocityTracker.obtain();
+            velocity.addMovement(e);
+
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                stopSettle();
+                lastY = e.getRawY();
+                dragging = true;
+                return true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                float y = e.getRawY();
+                float delta = lastY - y;
+                lastY = y;
+                float next = scrollY + delta;
+                if (next < minScroll) next = minScroll + (next - minScroll) * 0.35f;
+                if (next > maxScroll) next = maxScroll + (next - maxScroll) * 0.35f;
+                scrollY = next;
+                layoutCards();
+                return true;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                velocity.computeCurrentVelocity(1000);
+                float vy = velocity.getYVelocity();
+                velocity.recycle();
+                velocity = null;
+                dragging = false;
+
+                float projected = scrollY - (vy * 0.22f);
+                int targetIndex = Math.round(projected / itemHeight);
+                targetIndex = Math.max(0, Math.min(cards.size() - 1, targetIndex));
+                long dur = (long) Math.max(180, Math.min(520, 200 + Math.abs(vy) * 0.08f));
+                animateScrollTo(targetIndex * itemHeight, dur);
+                return true;
+            }
+            return false;
+        }
     }
 
     private void openArchiveProductModal(HistoryStore.Entry entry) {
