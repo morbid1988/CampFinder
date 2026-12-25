@@ -43,7 +43,7 @@ class SearchEngine {
         + "var img=box.querySelector('img');var src=img?(img.getAttribute('data-src')||img.currentSrc||img.src||''):'';"
         + "if(src.indexOf('//')===0)src='https:'+src;"
         + "out.push({url:url,text:text,img:src,title:((img&&img.alt)||a.title||a.innerText||'').trim()});}"
-        + "window.scrollBy(0,1200);return out;})()";
+        + "window.scrollBy(0,1400);return out;})()";
 
     private static final String DETAIL_JS = "(function(){if(window.__old)return null;"
         + "function meta(n){var m=document.querySelector('meta[property=\"'+n+'\"],meta[name=\"'+n+'\"]');return m?m.content:'';}"
@@ -84,12 +84,22 @@ class SearchEngine {
         + "brand:kv['Brand Name']||attr(/^brand( name)?:?$/i),specs:specs.join('\\n'),"
         + "ready:t.length>1500,gold:/gold supplier|verified supplier/i.test(t),href:location.href};})()";
 
-    /** Targeted cleanup only for known overlays/banners without touching products or media. */
+    /** Targeted cleanup for overlays/banners/app-prompts without touching products or media. */
     private static final String CLEAN_POST_CAPTCHA_JS = "(function(){"
         + "var sel='[class*=\"cookie-banner\" i],[class*=\"gdpr\" i],[id*=\"cookie\" i],"
-        + "[class*=\"download-app\" i],[class*=\"app-banner\" i],[data-role=\"app-banner\"]';"
+        + "[class*=\"download-app\" i],[class*=\"app-banner\" i],[data-role=\"app-banner\"],"
+        + "[class*=\"smart-banner\" i],[class*=\"open-app\" i],[class*=\"promo-modal\" i]';"
         + "document.querySelectorAll(sel).forEach(function(el){"
-        + "  try{el.style.setProperty('display','none','important');}catch(e){}"
+        + "  try{el.style.setProperty('display','none','important');el.remove();}catch(e){}"
+        + "});"
+        + "document.querySelectorAll('div,section,aside').forEach(function(el){"
+        + "  if(el===document.body||el===document.documentElement)return;"
+        + "  var st=getComputedStyle(el);"
+        + "  if((st.position==='fixed'||st.position==='sticky')&&el.getBoundingClientRect().height<360){"
+        + "    if(/open in app|download app|cookie|agree|accept|ad\\b/i.test(el.innerText||'')){"
+        + "      el.style.setProperty('display','none','important');"
+        + "    }"
+        + "  }"
         + "});"
         + "})()";
 
@@ -116,9 +126,10 @@ class SearchEngine {
         + "for(var i=0;i<all.length;i++){var el=all[i];"
         + "if(keep.has(el)||(slider&&el.contains(slider))||(slider&&slider.contains(el)))continue;"
         + "el.style.setProperty('opacity','0','important');"
+        + "el.style.setProperty('visibility','hidden','important');"
         + "el.style.setProperty('pointer-events','none','important');}"
-        + "if(document.documentElement)document.documentElement.style.setProperty('background','transparent','important');"
-        + "if(document.body)document.body.style.setProperty('background','transparent','important');"
+        + "if(document.documentElement){document.documentElement.style.setProperty('background','transparent','important');document.documentElement.style.setProperty('overflow','hidden','important');}"
+        + "if(document.body){document.body.style.setProperty('background','transparent','important');document.body.style.setProperty('overflow','hidden','important');}"
         + "if(!slider)return null;"
         + "var r=slider.getBoundingClientRect(),v=window.visualViewport;"
         + "var ox=v?v.offsetLeft:0,oy=v?v.offsetTop:0,vw=v?v.width:window.innerWidth;"
@@ -174,19 +185,29 @@ class SearchEngine {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !url.startsWith("https://") && !url.startsWith("http://");
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                try {
+                    view.evaluateJavascript(CLEAN_POST_CAPTCHA_JS, null);
+                } catch (Exception ignored) {
+                }
+            }
         });
         offscreen(w);
         return w;
     }
 
-    /** Takes the browser out of any popup and gives it a page size while it is not on screen. */
+    /** Detaches the browser from any popup and keeps it hidden off-screen. */
     static void offscreen(WebView w) {
         if (w.getParent() != null) ((ViewGroup) w.getParent()).removeView(w);
+        w.setVisibility(View.GONE);
+        w.setAlpha(0f);
+        w.setLayerType(View.LAYER_TYPE_NONE, null);
         w.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY));
         w.layout(0, 0, 1280, 2400);
         if (!Net.AGENT.equals(w.getSettings().getUserAgentString())) w.getSettings().setUserAgentString(Net.AGENT);
-        w.setAlpha(1);
         w.setScaleX(1);
         w.setScaleY(1);
         w.setTranslationX(0);
@@ -295,7 +316,7 @@ class SearchEngine {
                     watchHuman(id, resume, 0);
                     return;
                 }
-                if (clearLooks < 2) {
+                if (clearLooks < 1) {
                     watchHuman(id, resume, clearLooks + 1);
                     return;
                 }
@@ -309,7 +330,7 @@ class SearchEngine {
                 listener.onCaptchaPassed();
                 resume.run();
             });
-        }, 1200);
+        }, 800);
     }
 
     private void loadRound(int id, int round) {
@@ -335,15 +356,15 @@ class SearchEngine {
                 readList(value);
                 int matching = 0;
                 for (Product p : found) if (misses(p) == 0) matching++;
-                if (attempt < 3 || (found.isEmpty() && attempt < 10)) {
+                if ((matching < 2 && attempt < 2) || (found.isEmpty() && attempt < 7)) {
                     pollList(id, round, attempt + 1);
-                } else if (matching < 6 && round < 2) {
+                } else if (matching < 2 && round < 2) {
                     loadRound(id, round + 1);
                 } else {
                     choose(id);
                 }
             }));
-        }, 1800);
+        }, 950);
     }
 
     private void readList(String json) {
@@ -462,13 +483,13 @@ class SearchEngine {
                     }
                 } catch (Exception ignored) {
                 }
-                if ((!ready || p.known() < 2 || p.specs.isEmpty()) && attempt < 9) {
+                if ((!ready || p.known() < 2 || p.specs.isEmpty()) && attempt < 6) {
                     pollDetail(id, index, attempt + 1);
                 } else {
                     judge(id, index, p);
                 }
             }));
-        }, 1800);
+        }, 1100);
     }
 
     private void judge(int id, int index, Product p) {
@@ -487,12 +508,12 @@ class SearchEngine {
         } else if (!closest && (p.side >= 50 || p.weight >= 20)) {
             inspect(id, index + 1);
         } else {
+            int marketChoice = picked != null && picked.length > 3 ? picked[3] : 0;
+            if (marketChoice == 2) {
+                deliver(p, closest);
+                return;
+            }
             checkIran(id, p, () -> {
-                int marketChoice = picked != null && picked.length > 3 ? picked[3] : 0;
-                if (marketChoice == 2) {
-                    deliver(p, closest);
-                    return;
-                }
                 boolean shops = !p.unchecked.contains("دیجی‌کالا") && !p.unchecked.contains("ترب");
                 if (marketChoice == 0 && !p.links.isEmpty()) {
                     inspect(id, index + 1);
@@ -532,6 +553,6 @@ class SearchEngine {
                 }
                 next.run();
             });
-        }, 2500);
+        }, 1500);
     }
 }
