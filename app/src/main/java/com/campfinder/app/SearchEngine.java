@@ -103,11 +103,6 @@ class SearchEngine {
         + "});"
         + "})()";
 
-    private static final String GOOGLE_JS = "(function(){if(window.__old)return null;var out=[],seen={};"
-        + "document.querySelectorAll('a[href^=\"http\"]').forEach(function(a){var h=a.hostname;"
-        + "if(/google|gstatic|youtube|alibaba|instagram/.test(h)||seen[h]||!a.querySelector('h3'))return;"
-        + "seen[h]=1;out.push(a.href);});return out.slice(0,6);})()";
-
     /** JavaScript function that returns the visible slider of Alibaba's human check, or null. */
     static final String FIND_SLIDER = "function(){var s=['.nc_scale','.nc-container','#nocaptcha','[id^=nc_][id$=_wrapper]',"
         + "'iframe[src*=punish]','iframe[src*=captcha]','.baxia-dialog','.baxia-dialog-content','[id*=baxia]'];"
@@ -144,21 +139,26 @@ class SearchEngine {
         "چادر و سرپناه", "کیسه خواب و زیرانداز", "کوله‌پشتی", "پخت‌وپز و اجاق", "ظروف و قمقمه",
         "روشنایی و چراغ", "لباس و کفش کوهنوردی", "ابزار و چاقو", "مبلمان کمپ", "ایمنی و کمک‌های اولیه"
     };
-    static final int[] PRICES = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+    static final int[] PRICES = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200};
     static final int[] ORDERS = {1, 2, 3, 5};
+
+    private static final String[] CLASS_QUERY_PREFIX = {
+        "luxury premium ",
+        "smart modular multifunctional ",
+        "sleek led innovative "
+    };
 
     private final Context appContext;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Listener listener;
     final WebView web;
-    private final WebView google;
     private int run;
     private int[] picked;
     private final List<Product> found = new ArrayList<>();
     private final List<String> urls = new ArrayList<>();
     private List<Product> candidates;
     private boolean closest;
-    private int noSize, unverified;
+    private int noSize;
     private Runnable timeoutTask;
     boolean running, waitingForHuman;
 
@@ -166,7 +166,6 @@ class SearchEngine {
         this.appContext = context.getApplicationContext();
         this.listener = listener;
         web = browser(appContext);
-        google = browser(appContext);
         CookieManager.getInstance().setCookie("https://www.alibaba.com",
             "sc_g_cfg_f=sc_b_currency=USD&sc_b_locale=en_US&sc_b_site=US; domain=.alibaba.com; path=/");
     }
@@ -220,7 +219,6 @@ class SearchEngine {
         found.clear();
         urls.clear();
         noSize = 0;
-        unverified = 0;
         closest = false;
         running = true;
         final int currentRun = run;
@@ -338,11 +336,15 @@ class SearchEngine {
         int catIdx = Math.max(0, Math.min(WORDS.length - 1, picked[0]));
         int priceIdx = Math.max(0, Math.min(PRICES.length - 1, picked[1]));
         int orderIdx = Math.max(0, Math.min(ORDERS.length - 1, picked[2]));
+        int classIdx = picked.length > 3 ? Math.max(0, Math.min(CLASS_QUERY_PREFIX.length - 1, picked[3])) : 0;
+
         String words = WORDS[catIdx];
-        if (round == 0) words = "premium multifunctional " + words;
+        if (round == 0) words = CLASS_QUERY_PREFIX[classIdx] + words;
+        else if (round == 1) words = "innovative " + words;
+
         String url = "https://www.alibaba.com/trade/search?SearchText=" + Uri.encode(words)
             + "&pricet=" + PRICES[priceIdx] + "&moqt=" + ORDERS[orderIdx];
-        if (round == 2) url += "&page=2";
+        if (round >= 2) url += "&page=" + Math.min(5, round);
         load(web, url);
         pollList(id, round, 0);
     }
@@ -356,15 +358,15 @@ class SearchEngine {
                 readList(value);
                 int matching = 0;
                 for (Product p : found) if (misses(p) == 0) matching++;
-                if ((matching < 2 && attempt < 2) || (found.isEmpty() && attempt < 7)) {
+                if ((matching < 3 && attempt < 2) || (found.isEmpty() && attempt < 6)) {
                     pollList(id, round, attempt + 1);
-                } else if (matching < 2 && round < 2) {
+                } else if (matching < 3 && round < 4) {
                     loadRound(id, round + 1);
                 } else {
                     choose(id);
                 }
             }));
-        }, 950);
+        }, 1200);
     }
 
     private void readList(String json) {
@@ -421,6 +423,51 @@ class SearchEngine {
         return count;
     }
 
+    /** Hybrid Score (0..100): 35% trust/rating, 30% innovation, 20% luxury/polish, 15% price/MOQ fit. */
+    double hybridScore(Product p) {
+        int classIdx = picked != null && picked.length > 3 ? picked[3] : 0;
+
+        double trust = p.rating > 0 ? Math.min(1.0, p.rating / 5.0) * 0.60 : 0.35;
+        if (p.gold) trust += 0.18;
+        if (p.years > 0) trust += Math.min(0.22, p.years / 20.0);
+        trust = Math.min(1.0, trust);
+
+        String hay = ((p.title != null ? p.title : "") + " " + (p.specs != null ? p.specs : "")).toLowerCase(Locale.ROOT);
+        double innovation = 0.45;
+        if (hay.matches(".*(modular|smart|multi.?function|foldable|magnetic|rechargeable|portable|ultra|pro|wireless|auto).*")) {
+            innovation += 0.40;
+        }
+        if (hay.matches(".*(cable|case|generic|plain|basic|simple|holder|strap).*")) {
+            innovation -= 0.30;
+        }
+        innovation = Math.max(0.0, Math.min(1.0, innovation));
+
+        double polish = 0.25;
+        int imgCount = p.images != null ? p.images.size() : (p.image != null && !p.image.isEmpty() ? 1 : 0);
+        polish += Math.min(0.35, imgCount * 0.10);
+        if (p.specs != null && p.specs.length() > 24) polish += 0.25;
+        if (p.pack != null && !p.pack.isEmpty()) polish += 0.15;
+        polish = Math.min(1.0, polish);
+
+        int priceIdx = Math.max(0, Math.min(PRICES.length - 1, picked[1]));
+        double maxPrice = PRICES[priceIdx];
+        int orderIdx = Math.max(0, Math.min(ORDERS.length - 1, picked[2]));
+        boolean orderOk = orderIdx == 0 ? (p.moq == 1) : (p.moq > 0 && p.moq <= ORDERS[orderIdx]);
+        double fit = orderOk ? 0.65 : 0.15;
+        if (p.price > 0 && maxPrice > 0) {
+            double ratio = Math.min(1.0, p.price / maxPrice);
+            fit += (1.0 - Math.abs(ratio - 0.55)) * 0.35;
+        }
+        fit = Math.max(0.0, Math.min(1.0, fit));
+
+        double bonus = 0.0;
+        if (classIdx == 0) bonus = polish * 0.08 + trust * 0.07;
+        else if (classIdx == 1) bonus = innovation * 0.12;
+        else bonus = Math.min(0.12, imgCount * 0.03 + (hay.contains("led") || hay.contains("display") ? 0.04 : 0.0));
+
+        return Math.max(0.0, Math.min(100.0, (trust * 0.35 + innovation * 0.30 + polish * 0.20 + fit * 0.15 + bonus) * 100.0));
+    }
+
     private void choose(int id) {
         if (id != run || !running) return;
         if (found.isEmpty()) {
@@ -428,7 +475,7 @@ class SearchEngine {
             return;
         }
         Collections.sort(found, (a, b) -> misses(a) != misses(b)
-            ? misses(a) - misses(b) : Double.compare(b.score(), a.score()));
+            ? misses(a) - misses(b) : Double.compare(hybridScore(b), hybridScore(a)));
         candidates = new ArrayList<>();
         for (Product p : found) if (misses(p) == 0) candidates.add(p);
         if (candidates.isEmpty()) {
@@ -489,7 +536,7 @@ class SearchEngine {
                     judge(id, index, p);
                 }
             }));
-        }, 1100);
+        }, 1250);
     }
 
     private void judge(int id, int index, Product p) {
@@ -508,51 +555,7 @@ class SearchEngine {
         } else if (!closest && (p.side >= 50 || p.weight >= 20)) {
             inspect(id, index + 1);
         } else {
-            int marketChoice = picked != null && picked.length > 3 ? picked[3] : 0;
-            if (marketChoice == 2) {
-                deliver(p, closest);
-                return;
-            }
-            checkIran(id, p, () -> {
-                boolean shops = !p.unchecked.contains("دیجی‌کالا") && !p.unchecked.contains("ترب");
-                if (marketChoice == 0 && !p.links.isEmpty()) {
-                    inspect(id, index + 1);
-                } else if (marketChoice == 1 && p.links.size() > 3) {
-                    inspect(id, index + 1);
-                } else if (shops) {
-                    deliver(p, closest);
-                } else {
-                    unverified++;
-                    inspect(id, index + 1);
-                }
-            });
+            deliver(p, closest);
         }
-    }
-
-    private void checkIran(final int id, final Product p, final Runnable next) {
-        if (id != run || !running) return;
-        String query = (p.title != null && !p.title.trim().isEmpty()) ? p.title.trim() : p.model;
-        if (query == null || query.trim().isEmpty()) {
-            next.run();
-            return;
-        }
-        String url = "https://www.google.com/search?q=" + Uri.encode(query + " site:digikala.com OR site:torob.com");
-        load(google, url);
-        handler.postDelayed(() -> {
-            if (id != run || !running) return;
-            google.evaluateJavascript(GOOGLE_JS, value -> {
-                if (id != run || !running) return;
-                p.links.clear();
-                try {
-                    JSONArray arr = new JSONArray(value);
-                    for (int i = 0; i < arr.length(); i++) {
-                        String link = arr.optString(i, "");
-                        if (!link.isEmpty()) p.links.add(new String[] {"google", link});
-                    }
-                } catch (Exception ignored) {
-                }
-                next.run();
-            });
-        }, 1500);
     }
 }
