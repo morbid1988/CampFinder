@@ -60,6 +60,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 public class MainActivity extends Activity implements SearchService.Screen {
@@ -73,12 +74,36 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private static final int PRICE_GREEN = 0xFF0B7A4B;
     private static final int GOLD_COLOR = 0xFFB8860B;
 
+    private static final int MAX_AUTO_RETRIES = 8;
+    private static final long BASE_RETRY_DELAY_MS = 1800L;
+
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
     private final int[] orderMaxValues = {1, 2, 3, 5};
-    private final String[] markets = {
-        "در بازار ایران وجود ندارد", "کمیاب است", "کارایی و قیمت کاملاً برتر"
+    private final String[] productClasses = {
+        "ناب و لوکس (اولویت کل)",
+        "نوآوری و کارایی",
+        "خیره‌کننده و محتوایی"
     };
     private final int[] picked = {0, 0, 3, 0};
+    private int[] priceTiers = {10, 25, 50, 100, 200};
+
+    private int autoRetryCount;
+    private final Runnable retrySearchRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || productLocked) return;
+            if (autoRetryCount >= MAX_AUTO_RETRIES) {
+                autoRetryCount = 0;
+                setSearchButtonState(false);
+                if (historyOverlay == null) setMelted(false, true);
+                return;
+            }
+            autoRetryCount++;
+            SearchService.start(MainActivity.this, picked);
+            setSearchButtonState(true);
+            setMelted(true, false);
+        }
+    };
 
     private Bitmap productPhoto;
     private boolean captchaShown;
@@ -160,6 +185,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     @Override
     protected void onPause() {
         handler.removeCallbacks(forceHideCaptchaAfterPass);
+        handler.removeCallbacks(retrySearchRunnable);
         SearchService.screen = null;
         releaseBrowser();
         removeCaptchaHost();
@@ -194,7 +220,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 canvas.clipPath(clipPath);
                 float cx = w * 0.5f;
                 float cy = h * 0.5f;
-                int alpha = Math.round(78 * glowLevel) << 24;
+                int alpha = Math.round(64 * glowLevel) << 24;
                 light.setShader(new RadialGradient(cx, cy, Math.max(w, h) * 0.55f,
                     alpha | (NEON_RED & 0xFFFFFF), 0x00FF2442, Shader.TileMode.CLAMP));
                 canvas.drawRect(clipRect, light);
@@ -204,10 +230,29 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
     }
 
+    private int[] buildPriceTiers() {
+        List<Integer> list = new ArrayList<>();
+        try {
+            int[] base = SearchEngine.PRICES;
+            if (base != null) {
+                for (int v : base) {
+                    if (v > 0 && !list.contains(v)) list.add(v);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (!list.contains(200)) list.add(200);
+        java.util.Collections.sort(list);
+        int[] out = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) out[i] = list.get(i);
+        return out;
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         productLocked = false;
+        priceTiers = buildPriceTiers();
 
         if (SearchService.engine == null && !getIntent().getBooleanExtra("fromNotification", false)) {
             SearchService.saved(this).edit().clear().apply();
@@ -246,15 +291,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         GlassLayout filters = new GlassLayout(this);
         this.filters = filters;
-        final int[] prices = SearchEngine.PRICES;
-        String[] priceLabels = new String[prices.length];
-        for (int i = 0; i < prices.length; i++) {
-            priceLabels[i] = "تا " + prices[i] + " دلار";
+        String[] priceLabels = new String[priceTiers.length];
+        for (int i = 0; i < priceTiers.length; i++) {
+            priceLabels[i] = "تا " + priceTiers[i] + " دلار";
         }
         addDropdown(filters, 0, "دسته‌بندی", SearchEngine.CATEGORIES);
         addDropdown(filters, 1, "حداکثر قیمت یک عدد", priceLabels);
         addDropdown(filters, 2, "حداقل سفارش", orderLabels);
-        addDropdown(filters, 3, "وضعیت بازار ایران", markets);
+        addDropdown(filters, 3, "کلاس محصول", productClasses);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
         fp.setMargins(0, dp(10), 0, 0);
         column.addView(filters, fp);
@@ -302,12 +346,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
         view.setShadowLayer(r, 0f, dy, shadowColor);
     }
 
-    /** Twice as transparent and glassy as the previous search button, without opacity/muddiness. */
+    /** Brighter, whiter glassy search button without losing translucency. */
     private GradientDrawable searchGlassDrawable(boolean searching) {
         GradientDrawable d = searching
-            ? glass(dp(22), 0x73E5243F, 0x59A81028)
-            : glass(dp(22), 0x73FFFFFF, 0x59E6EBF0);
-        d.setStroke(dp(searching ? 1.4f : 1f), searching ? 0xA8FF9EB0 : 0x78FFFFFF);
+            ? glass(dp(22), 0x94FF5A70, 0x73D91E3A)
+            : glass(dp(22), 0xB8FFFFFF, 0x8CF7FAFC);
+        d.setStroke(dp(searching ? 1.5f : 1.2f), searching ? 0xC8FFD1D9 : 0xCCFFFFFF);
         return d;
     }
 
@@ -336,6 +380,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         boolean currentlySearching = searchActiveRed || (engine != null && engine.running);
         if (currentlySearching) {
             vibrate(searchButton, 1);
+            autoRetryCount = 0;
+            handler.removeCallbacks(retrySearchRunnable);
             productLocked = false;
             handler.removeCallbacks(forceHideCaptchaAfterPass);
             captchaShown = false;
@@ -346,6 +392,21 @@ public class MainActivity extends Activity implements SearchService.Screen {
             return;
         }
         startSearch();
+    }
+
+    private void scheduleAutoRetry(boolean captchaOrRateLimited) {
+        if (productLocked || isFinishing()) return;
+        handler.removeCallbacks(retrySearchRunnable);
+        if (autoRetryCount >= MAX_AUTO_RETRIES) {
+            autoRetryCount = 0;
+            setSearchButtonState(false);
+            if (historyOverlay == null) setMelted(false, true);
+            return;
+        }
+        long factor = Math.min(4L, 1L << Math.min(2, autoRetryCount));
+        long delay = BASE_RETRY_DELAY_MS * factor + (captchaOrRateLimited ? 2500L : 0L);
+        setSearchButtonState(true);
+        handler.postDelayed(retrySearchRunnable, delay);
     }
 
     private void openOrbHistoryPopup() {
@@ -828,6 +889,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void startSearch() {
         vibrate(searchButton, 1);
         closeDropdownPopup(false);
+        autoRetryCount = 0;
+        handler.removeCallbacks(retrySearchRunnable);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -876,14 +939,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
         String error = SearchService.saved(this).getString("error", null);
         if (error != null) {
             SearchService.saved(this).edit().remove("error").apply();
-            setSearchButtonState(false);
-            if (!productLocked && historyOverlay == null) {
-                setMelted(false, true);
-            }
             if (productLocked && overlay != null) return;
-            LinearLayout box = vertical();
-            box.addView(text(error, 16));
-            showPanel(box, searchButton, -2, true, false);
+            boolean limited = error.toLowerCase(Locale.ROOT).contains("captcha")
+                || error.contains("کپچا") || error.contains("محدود");
+            scheduleAutoRetry(limited);
             return;
         }
 
@@ -905,15 +964,20 @@ public class MainActivity extends Activity implements SearchService.Screen {
             final boolean closest = o.optBoolean("closest");
 
             if (!matchesOrderFilter(p.moq)) {
-                Toast.makeText(this,
-                    "محصول یافت‌شده با شرط «" + orderLabels[picked[2]] + "» (حداقل سفارش: " + p.moq + ") همخوانی ندارد.",
-                    Toast.LENGTH_LONG).show();
-                setSearchButtonState(false);
-                melted = false;
-                rainBackHomeViews();
+                scheduleAutoRetry(false);
                 return;
             }
 
+            int pIdx = Math.max(0, Math.min(priceTiers.length - 1, picked[1]));
+            int oIdx = Math.max(0, Math.min(orderMaxValues.length - 1, picked[2]));
+            double score = p.hybridScore(priceTiers[pIdx], orderMaxValues[oIdx], picked[3]);
+            if (score < 45.0 && autoRetryCount < MAX_AUTO_RETRIES) {
+                scheduleAutoRetry(false);
+                return;
+            }
+
+            autoRetryCount = 0;
+            handler.removeCallbacks(retrySearchRunnable);
             productLocked = true;
             SearchService.stopAfterFound(this);
             setSearchButtonState(false);
@@ -926,6 +990,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 });
             }).start();
         } catch (Exception ignored) {
+            scheduleAutoRetry(false);
         }
     }
 
@@ -1541,7 +1606,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }, 300);
     }
 
-    /** Left-aligned blue values across all four spec rows (RTL). */
     private View compactBanner(String label, String value) {
         LinearLayout row = new LinearLayout(this);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -1588,10 +1652,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         parent.addView(field, lp);
     }
 
-    /**
-     * Centered, symmetrically padded cascading droplet popup that keeps the home
-     * filter menu stationary while items drop in one by one.
-     */
     private void openDropdown(final int slot, final TextView field, final String[] items) {
         vibrate(field, 0);
         closeDropdownPopup(false);
@@ -1823,6 +1883,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         } else if (overlay != null) {
             dismiss();
         } else if (melted && (searchActiveRed || (SearchService.engine != null && SearchService.engine.running))) {
+            autoRetryCount = 0;
+            handler.removeCallbacks(retrySearchRunnable);
             SearchService.stop(this);
             setSearchButtonState(false);
             setMelted(false, true);
