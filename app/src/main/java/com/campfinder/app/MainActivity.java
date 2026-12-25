@@ -107,7 +107,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private float orbHomeCenterX, orbHomeCenterY;
     private int orbHomeWidth, orbHomeHeight;
     private boolean closingHistory;
-    private boolean historyCheapestFirst;
+    private boolean favoritesOnly;
 
     private boolean pouring;
     private View filters;
@@ -154,6 +154,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
             if (gyro != null) sensors.registerListener(tilt, gyro, SensorManager.SENSOR_DELAY_GAME);
         }
+        nightLevel = isDark(getResources().getConfiguration()) ? 1f : 0f;
         if (wallpaperBackdrop != null) {
             wallpaperBackdrop.setNightLevel(nightLevel);
             wallpaperBackdrop.onHostResume();
@@ -352,6 +353,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void openOrbHistoryPopup() {
         if (historyOverlay != null || closingHistory) return;
+        favoritesOnly = false;
         vibrate(title, 1);
         setMelted(true, true);
 
@@ -369,15 +371,24 @@ public class MainActivity extends Activity implements SearchService.Screen {
         host.setElevation(dp(30));
         historyOverlay = host;
 
-        final MossValleyView mossBg = new MossValleyView(this);
-        mossBg.setTag("mossBg");
-        mossBg.setAlpha(0f);
-        host.addView(mossBg, new FrameLayout.LayoutParams(-1, -1));
+        // Clean white liquid-glass sheet (no video bleed-through, no mushrooms/leaves)
+        final FrameLayout glassSheet = new FrameLayout(this);
+        glassSheet.setTag("glassSheet");
+        glassSheet.setBackground(glass(dp(28), 0xF7FFFFFF, 0xEBF2F6FA));
+        glassSheet.setElevation(dp(24));
+        glassSheet.setAlpha(0f);
+        glassSheet.setScaleX(0.35f);
+        glassSheet.setScaleY(0.35f);
+        glassSheet.setPivotX(orbHomeCenterX - dp(16));
+        glassSheet.setPivotY(orbHomeCenterY - dp(34));
+
+        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, -1);
+        sheetLp.setMargins(dp(16), dp(34), dp(16), dp(26));
+        host.addView(glassSheet, sheetLp);
 
         final LinearLayout listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
-        listContainer.setPadding(dp(10), dp(10), dp(10), dp(16));
-
+        listContainer.setPadding(dp(12), dp(14), dp(12), dp(16));
         populateHistoryContent(listContainer);
 
         final ScrollView scroll = new ScrollView(this);
@@ -387,8 +398,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         scroll.addView(listContainer);
 
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -1);
-        scrollLp.setMargins(dp(28), dp(82), dp(28), dp(42));
-        host.addView(scroll, scrollLp);
+        scrollLp.topMargin = dp(44);
+        glassSheet.addView(scroll, scrollLp);
 
         final ImageView miniOrbClose = new ImageView(this);
         miniOrbClose.setTag("miniOrbClose");
@@ -396,62 +407,53 @@ public class MainActivity extends Activity implements SearchService.Screen {
         miniOrbClose.setScaleType(ImageView.ScaleType.CENTER_CROP);
         miniOrbClose.setElevation(dp(36));
         miniOrbClose.setAlpha(0f);
-        miniOrbClose.setScaleX(0.4f);
-        miniOrbClose.setScaleY(0.4f);
         bouncy(miniOrbClose);
         miniOrbClose.setOnClickListener(v -> closeOrbHistoryPopup());
 
-        FrameLayout.LayoutParams miniLp = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.START);
-        miniLp.topMargin = dp(40);
-        miniLp.setMarginStart(dp(26));
-        host.addView(miniOrbClose, miniLp);
+        FrameLayout.LayoutParams miniLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.START);
+        miniLp.topMargin = dp(10);
+        miniLp.setMarginStart(dp(12));
+        glassSheet.addView(miniOrbClose, miniLp);
 
         root.addView(host, new FrameLayout.LayoutParams(-1, -1));
 
-        final float targetCenterX = root.getWidth() / 2f;
-        final float targetCenterY = root.getHeight() * 0.52f;
-        final float maxScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.2f;
-
-        final ImageView flyingOrb = new ImageView(this);
-        flyingOrb.setImageResource(R.drawable.camp_orb);
-        flyingOrb.setPivotX(orbHomeWidth / 2f);
-        flyingOrb.setPivotY(orbHomeHeight / 2f);
-        flyingOrb.setTranslationX(orbHomeCenterX - orbHomeWidth / 2f);
-        flyingOrb.setTranslationY(orbHomeCenterY - orbHomeHeight / 2f);
-        host.addView(flyingOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
+        // Orb expands in place without jumping to another corner
+        final ImageView expandingOrb = new ImageView(this);
+        expandingOrb.setImageResource(R.drawable.camp_orb);
+        expandingOrb.setPivotX(orbHomeWidth / 2f);
+        expandingOrb.setPivotY(orbHomeHeight / 2f);
+        expandingOrb.setTranslationX(orbHomeCenterX - orbHomeWidth / 2f);
+        expandingOrb.setTranslationY(orbHomeCenterY - orbHomeHeight / 2f);
+        host.addView(expandingOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
         title.setAlpha(0f);
 
-        ValueAnimator morph = ValueAnimator.ofFloat(0f, 1f);
-        morph.setDuration(780);
-        morph.setInterpolator(new AccelerateDecelerateInterpolator());
-        morph.addUpdateListener(anim -> {
+        float expandScale = Math.max(root.getWidth(), root.getHeight()) / (float) orbHomeWidth * 2.4f;
+        ValueAnimator grow = ValueAnimator.ofFloat(0f, 1f);
+        grow.setDuration(520);
+        grow.setInterpolator(new AccelerateDecelerateInterpolator());
+        grow.addUpdateListener(anim -> {
             float p = (Float) anim.getAnimatedValue();
-            float moveP = Math.min(1f, p / 0.55f);
-            float smoothMove = moveP * moveP * (3f - 2f * moveP);
-            float growP = Math.max(0f, Math.min(1f, (p - 0.12f) / 0.88f));
-            float smoothGrow = growP * growP * (3f - 2f * growP);
+            float s = 1f + (expandScale - 1f) * p;
+            expandingOrb.setScaleX(s);
+            expandingOrb.setScaleY(s);
+            expandingOrb.setAlpha(Math.max(0f, 1f - p * 1.15f));
 
-            float cx = orbHomeCenterX + (targetCenterX - orbHomeCenterX) * smoothMove;
-            float cy = orbHomeCenterY + (targetCenterY - orbHomeCenterY) * smoothMove;
-            float sc = 1f + (maxScale - 1f) * smoothGrow;
-
-            flyingOrb.setTranslationX(cx - orbHomeWidth / 2f);
-            flyingOrb.setTranslationY(cy - orbHomeHeight / 2f);
-            flyingOrb.setScaleX(sc);
-            flyingOrb.setScaleY(sc);
-            flyingOrb.setAlpha(Math.max(0f, 1f - smoothGrow * 1.15f));
-
-            mossBg.setHoleProgress(smoothGrow);
-            mossBg.setAlpha(Math.min(1f, smoothGrow * 1.3f));
+            float sheetP = Math.max(0f, (p - 0.18f) / 0.82f);
+            glassSheet.setAlpha(Math.min(1f, sheetP * 1.4f));
+            glassSheet.setScaleX(0.35f + 0.65f * sheetP);
+            glassSheet.setScaleY(0.35f + 0.65f * sheetP);
         });
         AnimatorSet set = new AnimatorSet();
-        set.playTogether(morph);
+        set.playTogether(grow);
         set.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
-                host.removeView(flyingOrb);
-                scroll.animate().alpha(1f).setDuration(240).start();
-                miniOrbClose.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start();
+                host.removeView(expandingOrb);
+                glassSheet.setAlpha(1f);
+                glassSheet.setScaleX(1f);
+                glassSheet.setScaleY(1f);
+                scroll.animate().alpha(1f).setDuration(220).start();
+                miniOrbClose.animate().alpha(1f).setDuration(220).start();
             }
         });
         set.start();
@@ -460,38 +462,46 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void populateHistoryContent(final LinearLayout container) {
         container.removeAllViews();
 
-        TextView header = text("آرشیو محصولات (حذف خودکار غیرستاره‌دارها پس از ۷ روز)", 13);
+        TextView header = text("آرشیو محصولات", 15);
         header.setGravity(Gravity.CENTER);
-        header.setTextColor(0xFFFFFFFF);
+        header.setTextColor(INK);
         container.addView(header);
 
-        LinearLayout sortRow = new LinearLayout(this);
-        sortRow.setOrientation(LinearLayout.HORIZONTAL);
-        sortRow.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams sortRowLp = new LinearLayout.LayoutParams(-1, -2);
-        sortRowLp.topMargin = dp(8);
-        sortRowLp.bottomMargin = dp(6);
-        sortRow.setLayoutParams(sortRowLp);
-
-        TextView newestBtn = sortChip("جدیدترین", !historyCheapestFirst, () -> {
-            historyCheapestFirst = false;
+        // Single cozy favorites button
+        TextView favBtn = new TextView(this);
+        favBtn.setText(favoritesOnly ? "★ علاقه‌مندی‌ها (همه)" : "☆ علاقه‌مندی‌ها");
+        favBtn.setTextSize(12);
+        favBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        favBtn.setTextColor(INK);
+        favBtn.setGravity(Gravity.CENTER);
+        favBtn.setPadding(dp(16), dp(6), dp(16), dp(6));
+        favBtn.setBackground(favoritesOnly
+            ? glass(dp(16), 0xFFFFC089, 0xFFFF9A3D)
+            : glass(dp(16), 0xE6FFFFFF, 0xCCDCE3EA));
+        bouncy(favBtn);
+        favBtn.setOnClickListener(v -> {
+            vibrate(favBtn, 0);
+            favoritesOnly = !favoritesOnly;
             populateHistoryContent(container);
         });
-        TextView cheapBtn = sortChip("ارزان‌ترین", historyCheapestFirst, () -> {
-            historyCheapestFirst = true;
-            populateHistoryContent(container);
-        });
-        sortRow.addView(newestBtn);
-        View spacer = new View(this);
-        sortRow.addView(spacer, new LinearLayout.LayoutParams(dp(10), 1));
-        sortRow.addView(cheapBtn);
-        container.addView(sortRow);
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(-2, -2);
+        favLp.gravity = Gravity.CENTER_HORIZONTAL;
+        favLp.topMargin = dp(6);
+        favLp.bottomMargin = dp(6);
+        container.addView(favBtn, favLp);
 
-        List<HistoryStore.Entry> entries = HistoryStore.loadSorted(this, historyCheapestFirst);
+        List<HistoryStore.Entry> all = HistoryStore.loadSorted(this, false);
+        List<HistoryStore.Entry> entries = new ArrayList<>();
+        for (HistoryStore.Entry e : all) {
+            if (!favoritesOnly || e.starred) entries.add(e);
+        }
+
         if (entries.isEmpty()) {
-            TextView empty = text("هنوز محصولی در بازهٔ ۷ روز اخیر ثبت نشده است.", 14);
+            TextView empty = text(favoritesOnly
+                ? "هنوز محصولی به علاقه‌مندی‌ها اضافه نشده است."
+                : "هنوز محصولی در بازهٔ ۷ روز اخیر ثبت نشده است.", 13);
             empty.setGravity(Gravity.CENTER);
-            empty.setTextColor(0xFFE6F0E6);
+            empty.setTextColor(NAVY_SUBTLE);
             empty.setPadding(dp(8), dp(24), dp(8), dp(12));
             container.addView(empty);
         } else {
@@ -501,36 +511,20 @@ public class MainActivity extends Activity implements SearchService.Screen {
         }
     }
 
-    private TextView sortChip(String label, boolean active, Runnable onClick) {
-        TextView chip = new TextView(this);
-        chip.setText(label);
-        chip.setTextSize(12);
-        chip.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        chip.setTextColor(active ? INK : 0xFFEAF5EA);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(14), dp(6), dp(14), dp(6));
-        chip.setBackground(active
-            ? glass(dp(14), 0xFFFFC089, 0xFFFF9A3D)
-            : glass(dp(14), 0x552E4E28, 0x551E381B));
-        bouncy(chip);
-        chip.setOnClickListener(v -> onClick.run());
-        return chip;
-    }
-
     @SuppressLint("ClickableViewAccessibility")
     private View historyCard(final HistoryStore.Entry entry, final LinearLayout container) {
         final LinearLayout card = new LinearLayout(this);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.TOP);
-        card.setBackground(glass(dp(18), 0xF0FFFFFF, 0xDCE6EBF0));
+        card.setBackground(glass(dp(18), 0xFFFFFFFF, 0xFFE9EEF3));
         card.setPadding(dp(10), dp(10), dp(10), dp(11));
 
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(glass(dp(12), 0xFFFFFFFF, 0xFFE6ECF2));
         thumb.setClipToOutline(true);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(78), dp(78));
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(76), dp(76));
         thumbLp.setMarginEnd(dp(10));
         card.addView(thumb, thumbLp);
 
@@ -674,170 +668,33 @@ public class MainActivity extends Activity implements SearchService.Screen {
         vibrate(title, 0);
 
         final FrameLayout host = historyOverlay;
-        View scroll = host.findViewWithTag("historyScroll");
-        View miniOrb = host.findViewWithTag("miniOrbClose");
-        final MossValleyView mossBg = (MossValleyView) host.findViewWithTag("mossBg");
+        View glassSheet = host.findViewWithTag("glassSheet");
+        if (glassSheet != null) {
+            glassSheet.animate()
+                .alpha(0f)
+                .scaleX(0.45f)
+                .scaleY(0.45f)
+                .setDuration(240)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    root.removeView(host);
+                    historyOverlay = null;
+                    closingHistory = false;
+                    title.setTranslationX(floatX);
+                    title.setTranslationY(floatY);
+                    title.setAlpha(1f);
 
-        if (scroll != null) scroll.animate().alpha(0f).setDuration(180).start();
-        if (miniOrb != null) miniOrb.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(180).start();
-
-        float startCenterX = root.getWidth() / 2f;
-        float startCenterY = root.getHeight() * 0.52f;
-        float startScale = Math.max(root.getWidth(), root.getHeight()) / (float) Math.max(1, orbHomeWidth) * 2.2f;
-
-        final ImageView returningOrb = new ImageView(this);
-        returningOrb.setImageResource(R.drawable.camp_orb);
-        returningOrb.setPivotX(orbHomeWidth / 2f);
-        returningOrb.setPivotY(orbHomeHeight / 2f);
-        returningOrb.setTranslationX(startCenterX - orbHomeWidth / 2f);
-        returningOrb.setTranslationY(startCenterY - orbHomeHeight / 2f);
-        returningOrb.setScaleX(startScale);
-        returningOrb.setScaleY(startScale);
-        returningOrb.setAlpha(0.15f);
-        host.addView(returningOrb, new FrameLayout.LayoutParams(orbHomeWidth, orbHomeHeight));
-
-        ValueAnimator reverse = ValueAnimator.ofFloat(0f, 1f);
-        reverse.setDuration(720);
-        reverse.setInterpolator(new AccelerateDecelerateInterpolator());
-        reverse.addUpdateListener(anim -> {
-            float p = (Float) anim.getAnimatedValue();
-            float shrinkP = Math.min(1f, p / 0.72f);
-            float moveP = p <= 0.42f ? 0f : (p - 0.42f) / 0.58f;
-            float inv = 1f - shrinkP;
-
-            float cx = startCenterX + (orbHomeCenterX - startCenterX) * moveP;
-            float cy = startCenterY + (orbHomeCenterY - startCenterY) * moveP;
-            float sc = 1f + (startScale - 1f) * inv;
-
-            returningOrb.setTranslationX(cx - orbHomeWidth / 2f);
-            returningOrb.setTranslationY(cy - orbHomeHeight / 2f);
-            returningOrb.setScaleX(sc);
-            returningOrb.setScaleY(sc);
-            returningOrb.setAlpha(Math.min(1f, 0.15f + p * 0.95f));
-
-            if (mossBg != null) {
-                mossBg.setHoleProgress(inv);
-                mossBg.setAlpha(Math.max(0f, 1f - shrinkP * 1.15f));
-            }
-        });
-        reverse.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(android.animation.Animator animation) {
-                root.removeView(host);
-                historyOverlay = null;
-                closingHistory = false;
-                title.setTranslationX(floatX);
-                title.setTranslationY(floatY);
-                title.setAlpha(1f);
-
-                SearchEngine running = SearchService.engine;
-                if (!productLocked && (running == null || !running.running) && !searchActiveRed) {
-                    setMelted(false, true);
-                }
-            }
-        });
-        reverse.start();
-    }
-
-    /** Natural moss, fern & mushroom frame without repeating orb tile artifacts. */
-    private class MossValleyView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF hole = new RectF();
-        private final Path leaf = new Path();
-        private float holeProgress;
-
-        MossValleyView(Context context) {
-            super(context);
-            setLayerType(LAYER_TYPE_SOFTWARE, null);
-            clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-        }
-
-        void setHoleProgress(float progress) {
-            holeProgress = Math.max(0f, Math.min(1f, progress));
-            invalidate();
-        }
-
-        private void drawMushroom(Canvas c, float cx, float cy, float r, int capColor) {
-            paint.reset();
-            paint.setAntiAlias(true);
-            paint.setColor(0xFFF4E6CF);
-            c.drawRoundRect(cx - r * 0.35f, cy, cx + r * 0.35f, cy + r * 0.95f, r * 0.25f, r * 0.25f, paint);
-            paint.setColor(capColor);
-            RectF cap = new RectF(cx - r, cy - r * 0.72f, cx + r, cy + r * 0.42f);
-            c.drawArc(cap, 180, 180, true, paint);
-            paint.setColor(0xDDFDF8EE);
-            c.drawCircle(cx - r * 0.38f, cy - r * 0.22f, r * 0.14f, paint);
-            c.drawCircle(cx + r * 0.28f, cy - r * 0.3f, r * 0.11f, paint);
-        }
-
-        private void drawLeaf(Canvas c, float x, float y, float size, float angle, int color) {
-            c.save();
-            c.translate(x, y);
-            c.rotate(angle);
-            leaf.reset();
-            leaf.moveTo(0, 0);
-            leaf.quadTo(-size * 0.48f, -size * 0.5f, 0, -size);
-            leaf.quadTo(size * 0.48f, -size * 0.5f, 0, 0);
-            paint.reset();
-            paint.setAntiAlias(true);
-            paint.setColor(color);
-            c.drawPath(leaf, paint);
-            c.restore();
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            paint.reset();
-            paint.setAntiAlias(true);
-            paint.setShader(new LinearGradient(0, 0, w, h,
-                new int[] {0xF219331E, 0xF025492B, 0xF2132917}, null, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, paint);
-
-            float targetLeft = dp(18);
-            float targetTop = dp(64);
-            float targetRight = w - dp(18);
-            float targetBottom = h - dp(32);
-            float cx = w / 2f;
-            float cy = h * 0.52f;
-            float p = holeProgress;
-
-            hole.set(
-                cx - (cx - targetLeft) * p,
-                cy - (cy - targetTop) * p,
-                cx + (targetRight - cx) * p,
-                cy + (targetBottom - cy) * p
-            );
-            canvas.drawRoundRect(hole, dp(28), dp(28), clearPaint);
-
-            // Soft moss border around the cutout
-            paint.reset();
-            paint.setAntiAlias(true);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(12) * p);
-            paint.setColor(0xE0325E30);
-            canvas.drawRoundRect(hole, dp(28), dp(28), paint);
-
-            paint.setStrokeWidth(dp(3) * p);
-            paint.setColor(0xCC6D9E4F);
-            canvas.drawRoundRect(hole, dp(28), dp(28), paint);
-
-            if (p > 0.35f) {
-                float a = Math.min(1f, (p - 0.35f) / 0.65f);
-                // Top foliage
-                drawLeaf(canvas, dp(52), targetTop + dp(4), dp(28) * a, -32, 0xE63D7035);
-                drawLeaf(canvas, dp(72), targetTop + dp(2), dp(22) * a, 18, 0xE65D9645);
-                drawLeaf(canvas, w - dp(56), targetTop + dp(4), dp(28) * a, 28, 0xE63D7035);
-                drawLeaf(canvas, w - dp(76), targetTop + dp(2), dp(22) * a, -20, 0xE66AA44D);
-                // Corner mushrooms
-                drawMushroom(canvas, dp(36), targetTop - dp(2), dp(14) * a, 0xFFC74A36);
-                drawMushroom(canvas, w - dp(38), targetBottom - dp(10), dp(15) * a, 0xFFD96B3A);
-                drawMushroom(canvas, dp(42), targetBottom - dp(8), dp(12) * a, 0xFFB85239);
-            }
+                    SearchEngine running = SearchService.engine;
+                    if (!productLocked && (running == null || !running.running) && !searchActiveRed) {
+                        setMelted(false, true);
+                    }
+                })
+                .start();
+        } else {
+            root.removeView(host);
+            historyOverlay = null;
+            closingHistory = false;
+            title.setAlpha(1f);
         }
     }
 
@@ -855,8 +712,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
         if (dayNight != null) dayNight.cancel();
         if (nightLevel == target) return;
         dayNight = ValueAnimator.ofFloat(nightLevel, target);
-        dayNight.setDuration(2500);
-        dayNight.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f));
+        dayNight.setDuration(1200);
+        dayNight.setInterpolator(new AccelerateDecelerateInterpolator());
         dayNight.addUpdateListener(animation -> {
             nightLevel = (Float) animation.getAnimatedValue();
             if (wallpaperBackdrop != null) wallpaperBackdrop.setNightLevel(nightLevel);
@@ -1241,7 +1098,6 @@ public class MainActivity extends Activity implements SearchService.Screen {
         view.setAlpha(1);
     }
 
-    /** Keeps searchButton visible and interactive while melting only the filter card during search. */
     private void setMelted(final boolean away, boolean animate) {
         if (melting != null) {
             root.removeView(melting);
@@ -1634,33 +1490,28 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
     private void closeSheets(final WebView web, final int attempt) {
         handler.postDelayed(() -> {
-            if (page != web || attempt > 40) return;
+            if (page != web || attempt > 60) return;
             web.evaluateJavascript("(function(){"
                 + "function tap(e){if(e){e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}}"
-                + "var l=document.querySelectorAll('h1,h2,h3,h4,div,span,p');"
-                + "for(var i=0;i<l.length;i++){"
-                + "  var txt=(l[i].textContent||'').trim();"
-                + "  if(!/sign in or create account|continue with google/i.test(txt)) continue;"
-                + "  var box=l[i];"
-                + "  for(var k=0;k<6&&box.parentElement&&box.parentElement!==document.body;k++){"
-                + "    var r=box.getBoundingClientRect();"
-                + "    if(r.height>180&&r.width>innerWidth*0.7) break;"
-                + "    box=box.parentElement;"
+                + "var words=/open in app|app download|sign in|create account|continue with google|cookie|accept|agree/i;"
+                + "document.querySelectorAll('div,section,aside,header,footer').forEach(function(el){"
+                + "  if(el===document.body||el===document.documentElement) return;"
+                + "  var st=getComputedStyle(el);"
+                + "  if(st.position!=='fixed'&&st.position!=='sticky') return;"
+                + "  var r=el.getBoundingClientRect();"
+                + "  if(r.height<320 && words.test(el.innerText||'')){"
+                + "    var xBtn=el.querySelector('[aria-label*=close i],[class*=close i],button,svg');"
+                + "    if(xBtn && r.width<innerWidth*0.95) tap(xBtn);"
+                + "    el.style.setProperty('display','none','important');"
                 + "  }"
-                + "  var closeBtn=box.querySelector('[class*=close i],[aria-label*=close i],svg,button');"
-                + "  if(closeBtn) tap(closeBtn);"
-                + "  var rr=l[i].getBoundingClientRect();"
-                + "  if(rr.width&&rr.top>=0&&rr.top<=innerHeight){"
-                + "    tap(document.elementFromPoint(innerWidth*0.91,rr.top+rr.height/2));"
-                + "  }"
-                + "  box.style.setProperty('display','none','important');"
-                + "}"
-                + "document.querySelectorAll('button,[role=button]').forEach(function(b){"
-                + "  if(/^(accept( all)?( cookies)?|allow all|got it|i agree|close|×|x)$/i.test((b.textContent||'').trim())) tap(b);"
+                + "});"
+                + "document.querySelectorAll('button,[role=button],a').forEach(function(b){"
+                + "  var t=(b.textContent||'').trim();"
+                + "  if(/^(accept( all)?( cookies)?|allow all|got it|i agree|agree|close|×|x)$/i.test(t)) tap(b);"
                 + "});"
                 + "})()", null);
             closeSheets(web, attempt + 1);
-        }, 450);
+        }, 250);
     }
 
     private void releasePage() {
@@ -2014,18 +1865,20 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    /** Clean cutout around the slider without any blurred frame. */
     private class SliderMaskView extends View {
         private final RectF hole = new RectF();
         private float holeRadius;
         private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Matrix matrix = new Matrix();
-        private final int[] location = new int[2];
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         SliderMaskView(Context context) {
             super(context);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
             clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(dp(1));
+            borderPaint.setColor(0x55FFFFFF);
         }
 
         void setHole(float left, float top, float width, float height, float radius) {
@@ -2034,51 +1887,12 @@ public class MainActivity extends Activity implements SearchService.Screen {
             invalidate();
         }
 
-        private void drawBitmapLayer(Canvas canvas, Bitmap bmp, int alpha, float rw, float rh) {
-            if (bmp == null || bmp.isRecycled() || alpha <= 0) return;
-            float scale = Math.max(rw / bmp.getWidth(), rh / bmp.getHeight());
-            matrix.reset();
-            matrix.setScale(scale, scale);
-            matrix.postTranslate(
-                (rw - bmp.getWidth() * scale) / 2f - location[0],
-                (rh - bmp.getHeight() * scale) / 2f - location[1]
-            );
-            BitmapShader shader = new BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            shader.setLocalMatrix(matrix);
-            bgPaint.reset();
-            bgPaint.setAntiAlias(true);
-            bgPaint.setFilterBitmap(true);
-            bgPaint.setShader(shader);
-            bgPaint.setAlpha(Math.min(255, Math.max(0, alpha)));
-            canvas.drawRect(0, 0, getWidth(), getHeight(), bgPaint);
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            View top = getRootView();
-            float rw = Math.max(1f, top.getWidth());
-            float rh = Math.max(1f, top.getHeight());
-            getLocationOnScreen(location);
-
-            boolean hasDay = blurred != null && !blurred.isRecycled();
-            boolean hasNight = blurredNight != null && !blurredNight.isRecycled();
-
-            if (!hasDay && !hasNight) {
-                canvas.drawColor(nightLevel > 0.5f ? 0xFF0B1A24 : 0xFFE8EEF2);
-            } else {
-                if (hasDay) drawBitmapLayer(canvas, blurred, 255, rw, rh);
-                if (hasNight) {
-                    int nightAlpha = hasDay ? Math.round(255f * nightLevel) : 255;
-                    drawBitmapLayer(canvas, blurredNight, nightAlpha, rw, rh);
-                }
-            }
-
+            canvas.drawColor(0x00000000);
             if (!hole.isEmpty()) {
                 canvas.drawRoundRect(hole, holeRadius, holeRadius, clearPaint);
+                canvas.drawRoundRect(hole, holeRadius, holeRadius, borderPaint);
             }
         }
     }
