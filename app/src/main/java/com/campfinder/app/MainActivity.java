@@ -661,11 +661,15 @@ public class MainActivity extends Activity implements SearchService.Screen {
         p.title = entry.title;
         p.url = entry.productUrl;
         p.image = entry.imageUrl;
-        p.moq = entry.moqValue;
         p.years = entry.supplierYears;
         p.pack = entry.packageInfo;
         try {
-            String digits = entry.priceText.replaceAll("[^0-9.]", "");
+            String moqDigits = entry.moqText != null ? entry.moqText.replaceAll("[^0-9]", "") : "";
+            if (!moqDigits.isEmpty()) p.moq = Integer.parseInt(moqDigits);
+        } catch (Exception ignored) {
+        }
+        try {
+            String digits = entry.priceText != null ? entry.priceText.replaceAll("[^0-9.]", "") : "";
             if (!digits.isEmpty()) p.price = Double.parseDouble(digits);
         } catch (Exception ignored) {
         }
