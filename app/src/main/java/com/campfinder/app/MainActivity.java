@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -44,6 +45,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -80,9 +82,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private final String[] orderLabels = {"فقط ۱ عدد", "تا ۲ عدد", "تا ۳ عدد", "تا ۵ عدد"};
     private final int[] orderMaxValues = {1, 2, 3, 5};
     private final String[] productClasses = {
-        "ناب و لوکس (اولویت کل)",
-        "نوآوری و کارایی",
-        "خیره‌کننده و محتوایی"
+        "لوکس",
+        "نوآورانه",
+        "کارامد"
     };
     private final int[] picked = {0, 0, 3, 0};
     private int[] priceTiers = {10, 25, 50, 100, 200};
@@ -337,12 +339,17 @@ public class MainActivity extends Activity implements SearchService.Screen {
         hover.start();
     }
 
+    /** Floating engraved 3D text depth adapted to each text color's luminance. */
     private void apply3dTextStyle(TextView view, boolean darkBg) {
         if (view == null) return;
-        float r = Math.max(1.5f, dp(1.4f));
-        float dy = Math.max(1.2f, dp(1.2f));
-        int shadowColor = darkBg ? 0x99000000 : 0xCCFFFFFF;
-        view.setShadowLayer(r, 0f, dy, shadowColor);
+        int color = view.getCurrentTextColor();
+        double luminance = 0.2126 * Color.red(color) + 0.7152 * Color.green(color) + 0.0722 * Color.blue(color);
+        boolean lightText = luminance > 155.0 || darkBg;
+
+        float radius = Math.max(2.2f, dp(2.2f));
+        float dy = Math.max(1.8f, dp(1.8f));
+        int shadowColor = lightText ? 0xD9000000 : 0xB8FFFFFF;
+        view.setShadowLayer(radius, 0f, dy, shadowColor);
     }
 
     private GradientDrawable searchGlassDrawable(boolean searching) {
@@ -437,7 +444,13 @@ public class MainActivity extends Activity implements SearchService.Screen {
         glassSheet.setClickable(true);
         glassSheet.setClipChildren(true);
         glassSheet.setClipToOutline(true);
-        glassSheet.setBackground(glass(dp(28), 0xFAFFFFFF, 0xF2F2F6FA));
+        GradientDrawable darkGlass = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0xE014232E, 0xD40F1B24, 0xE20A131A}
+        );
+        darkGlass.setCornerRadius(dp(28));
+        darkGlass.setStroke(dp(1.2f), 0x55A7D8F0);
+        glassSheet.setBackground(darkGlass);
         glassSheet.setElevation(dp(24));
         glassSheet.setAlpha(0f);
         glassSheet.setScaleX(0.3f);
@@ -466,18 +479,19 @@ public class MainActivity extends Activity implements SearchService.Screen {
 
         TextView header = text("آرشیو محصولات", 14.5f);
         header.setGravity(Gravity.CENTER);
-        header.setTextColor(INK);
+        header.setTextColor(0xFFF4FAFF);
+        apply3dTextStyle(header, true);
         headerBar.addView(header, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView favBtn = new TextView(this);
         favBtn.setText("☆");
         favBtn.setTextSize(17);
         favBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        favBtn.setTextColor(INK);
-        apply3dTextStyle(favBtn, false);
+        favBtn.setTextColor(0xFFF4FAFF);
+        apply3dTextStyle(favBtn, true);
         favBtn.setGravity(Gravity.CENTER);
         favBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
-        favBtn.setBackground(glass(dp(14), 0xE6FFFFFF, 0xCCDCE3EA));
+        favBtn.setBackground(glass(dp(14), 0x44FFFFFF, 0x22CFE6F5));
         bouncy(favBtn);
         headerBar.addView(favBtn, new LinearLayout.LayoutParams(dp(38), dp(32)));
 
@@ -492,9 +506,11 @@ public class MainActivity extends Activity implements SearchService.Screen {
             vibrate(favBtn, 0);
             favoritesOnly = !favoritesOnly;
             favBtn.setText(favoritesOnly ? "★" : "☆");
+            favBtn.setTextColor(favoritesOnly ? INK : 0xFFF4FAFF);
             favBtn.setBackground(favoritesOnly
                 ? glass(dp(14), 0xFFFFC089, 0xFFFF9A3D)
-                : glass(dp(14), 0xE6FFFFFF, 0xCCDCE3EA));
+                : glass(dp(14), 0x44FFFFFF, 0x22CFE6F5));
+            apply3dTextStyle(favBtn, !favoritesOnly);
             populateWheelHistory(wheel);
         });
 
@@ -560,7 +576,8 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 ? "هنوز محصولی به علاقه‌مندی‌ها اضافه نشده است."
                 : "هنوز محصولی در بازهٔ ۷ روز اخیر ثبت نشده است.", 13);
             empty.setGravity(Gravity.CENTER);
-            empty.setTextColor(NAVY_SUBTLE);
+            empty.setTextColor(0xFFD5E9F7);
+            apply3dTextStyle(empty, true);
             empty.setPadding(dp(8), dp(24), dp(8), dp(12));
             wheel.setEmptyView(empty);
             return;
@@ -578,7 +595,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.TOP);
-        card.setBackground(glass(dp(18), 0xFFFFFFFF, 0xFFE9EEF3));
+        card.setBackground(glass(dp(18), 0xF7FFFFFF, 0xE6EAF1F6));
         card.setPadding(dp(10), dp(9), dp(10), dp(9));
 
         ImageView thumb = new ImageView(this);
@@ -734,7 +751,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         return card;
     }
 
-    /** Combination-lock style vertical selector wheel with top/bottom fade and center snap. */
+    /** Combination-lock style vertical selector wheel with dark translucent edge fade and smooth snap. */
     private class WheelHistoryView extends ViewGroup {
         private final List<View> cards = new ArrayList<>();
         private View emptyView;
@@ -751,6 +768,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         private ValueAnimator settleAnim;
 
         private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tintEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint centerGuidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         WheelHistoryView(Context context) {
@@ -761,7 +779,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             setLayerType(LAYER_TYPE_SOFTWARE, null);
             centerGuidePaint.setStyle(Paint.Style.STROKE);
             centerGuidePaint.setStrokeWidth(dp(1.2f));
-            centerGuidePaint.setColor(0x33FF9A3D);
+            centerGuidePaint.setColor(0x55FFB26B);
         }
 
         void clearCards() {
@@ -796,7 +814,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 layoutCards();
                 return;
             }
-            animateScrollTo(target, 280);
+            animateScrollTo(target, 320);
         }
 
         private void stopSettle() {
@@ -811,7 +829,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             float clampedTarget = Math.max(minScroll, Math.min(maxScroll, target));
             settleAnim = ValueAnimator.ofFloat(scrollY, clampedTarget);
             settleAnim.setDuration(duration);
-            settleAnim.setInterpolator(new OvershootInterpolator(0.85f));
+            settleAnim.setInterpolator(new DecelerateInterpolator(1.75f));
             settleAnim.addUpdateListener(anim -> {
                 scrollY = (Float) anim.getAnimatedValue();
                 layoutCards();
@@ -867,7 +885,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             float centerY = h * 0.5f;
             int childW = Math.max(0, w - getPaddingLeft() - getPaddingRight());
             int cardH = itemHeight - dp(8);
-            float halfBand = itemHeight * 1.45f;
+            float halfBand = itemHeight * 1.55f;
 
             for (int i = 0; i < cards.size(); i++) {
                 View c = cards.get(i);
@@ -875,9 +893,9 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 float dist = Math.abs(cardCenter - centerY);
                 float ratio = Math.min(1f, dist / Math.max(1f, halfBand));
 
-                float scale = 1f - 0.14f * ratio;
-                float alpha = Math.max(0.08f, 1f - 0.86f * ratio);
-                float rotX = ((cardCenter - centerY) / Math.max(1f, halfBand)) * -18f;
+                float scale = 1f - 0.12f * ratio;
+                float alpha = Math.max(0.06f, 1f - 0.88f * ratio);
+                float rotX = ((cardCenter - centerY) / Math.max(1f, halfBand)) * -14f;
 
                 int left = getPaddingLeft();
                 int top = Math.round(cardCenter - cardH * 0.5f);
@@ -900,7 +918,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
             int save = canvas.saveLayer(0, 0, w, h, null);
             super.dispatchDraw(canvas);
 
-            float fadeH = Math.min(h * 0.28f, dp(72));
+            float fadeH = Math.min(h * 0.30f, dp(78));
             fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             fadePaint.setShader(new LinearGradient(
                 0f, 0f, 0f, h,
@@ -913,6 +931,14 @@ public class MainActivity extends Activity implements SearchService.Screen {
             canvas.restoreToCount(save);
 
             if (!cards.isEmpty()) {
+                tintEdgePaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h,
+                    new int[] {0xB80E1A23, 0x000E1A23, 0x000E1A23, 0xC80A131A},
+                    new float[] {0f, fadeH / h, 1f - (fadeH / h), 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(0f, 0f, w, h, tintEdgePaint);
+
                 float top = (h - itemHeight) * 0.5f;
                 RectF guide = new RectF(getPaddingLeft() + dp(2), top + dp(4), w - getPaddingRight() - dp(2), top + itemHeight - dp(4));
                 canvas.drawRoundRect(guide, dp(18), dp(18), centerGuidePaint);
@@ -971,10 +997,10 @@ public class MainActivity extends Activity implements SearchService.Screen {
                 velocity = null;
                 dragging = false;
 
-                float projected = scrollY - (vy * 0.22f);
+                float projected = scrollY - (vy * 0.16f);
                 int targetIndex = Math.round(projected / itemHeight);
                 targetIndex = Math.max(0, Math.min(cards.size() - 1, targetIndex));
-                long dur = (long) Math.max(180, Math.min(520, 200 + Math.abs(vy) * 0.08f));
+                long dur = (long) Math.max(240, Math.min(620, 260 + Math.abs(vy) * 0.09f));
                 animateScrollTo(targetIndex * itemHeight, dur);
                 return true;
             }
@@ -1856,6 +1882,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
         TextView leftValue = text(value, 12);
         leftValue.setTextDirection(View.TEXT_DIRECTION_LTR);
         leftValue.setTextColor(NAVY_SUBTLE);
+        apply3dTextStyle(leftValue, false);
         leftValue.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         leftValue.setPadding(dp(2), dp(1), dp(8), dp(1));
 
@@ -1876,6 +1903,7 @@ public class MainActivity extends Activity implements SearchService.Screen {
     private void addDropdown(LinearLayout parent, final int slot, String label, final String[] items) {
         TextView caption = text(label, 14);
         caption.setTextColor(0xFF061018);
+        apply3dTextStyle(caption, false);
         caption.setAlpha(0.94f);
         caption.setPadding(dp(6), dp(2), dp(12), dp(4));
         parent.addView(caption);
